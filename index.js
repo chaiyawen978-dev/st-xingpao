@@ -59,7 +59,7 @@
       }
     };
   })();
-  const DEF = () => ({ subs: [], msgs: {}, api: { mode: "st", url: "", key: "", model: "", models: [], temp: 0.9, max: 600, ctx: 30 }, bi: true, night: false, theme: "blue", seenNotice: false, fab: { show: true, x: -1, y: -1 }, me: { persona: "" }, seenD: {} });
+  const DEF = () => ({ subs: [], msgs: {}, api: { mode: "st", url: "", key: "", model: "", models: [], temp: 0.9, max: 600, ctx: 30, profile: "" }, bi: true, auto: true, night: false, theme: "blue", seenNotice: false, fab: { show: true, x: -1, y: -1 }, me: { persona: "" }, seenD: {} });
   let S = DEF(), saveT = 0;
   const save = () => {
     clearTimeout(saveT);
@@ -159,25 +159,102 @@
     const k = sub(av) || {};
     return S.bi && (k.lang || "中文") !== "中文" && !k.zhOnly;
   };
-  async function gen(system, messages) {
+  const apiBase = (u) => {
+    u = String(u || "").trim().replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+    if (!/\/v\d+(\/|$)/.test(u + "/")) u += "/v1";
+    return u;
+  };
+  const cleanAI = (t) => String(t == null ? "" : t).replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "").replace(/^[\s\S]*?<\/think(?:ing)?>/i, "").trim();
+  async function quietly(fn) {
+    const t = W.toastr;
+    let sv = null;
+    if (t) {
+      sv = { e: t.error, w: t.warning };
+      t.error = () => null;
+      t.warning = () => null;
+    }
+    try {
+      return await fn();
+    } finally {
+      if (t && sv) {
+        t.error = sv.e;
+        t.warning = sv.w;
+      }
+    }
+  }
+  const withTimeout = (p, ms) => {
+    let t;
+    return Promise.race([p, new Promise((_, rej) => {
+      t = setTimeout(() => rej(new Error("生成超时（" + Math.round(ms / 1e3) + " 秒没回）")), ms);
+    })]).finally(() => clearTimeout(t));
+  };
+  async function fetchModels(url, key) {
+    let r;
+    try {
+      r = await fetch(apiBase(url) + "/models", { headers: key ? { Authorization: "Bearer " + key } : {} });
+    } catch (e) {
+      throw new Error("连不上接口（" + (e.message || e) + "）");
+    }
+    if (!r.ok) throw new Error("接口返回 " + r.status);
+    let j;
+    try {
+      j = await r.json();
+    } catch (e) {
+      throw new Error("返回的不是模型列表");
+    }
+    const pick = (o) => Array.isArray(o) ? o : o && typeof o === "object" ? Array.isArray(o.data) ? o.data : Array.isArray(o.models) ? o.models : o.data && typeof o.data === "object" ? pick(o.data) : o.result ? pick(o.result) : [] : [];
+    return [...new Set(pick(j).map((m) => typeof m === "string" ? m : m && (m.id || m.name || m.model)).filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()))].sort((x, y) => x.localeCompare(y));
+  }
+  function profiles() {
+    try {
+      const c = ctx();
+      const cm = (c.extensionSettings || {}).connectionManager || {};
+      return (cm.profiles || []).filter((p) => p && p.id).map((p) => ({ id: p.id, name: p.name || p.id, api: p.api || "", model: p.model || "" }));
+    } catch (e) {
+      return [];
+    }
+  }
+  async function gen(system, user) {
+    return withTimeout(genInner(system, user), 15e4);
+  }
+  async function genInner(system, user) {
     const a = S.api;
+    const max = Number(a.max) || 600;
+    if (typeof W.__xpMock === "function") return cleanAI(await W.__xpMock(system, user));
     if (a.mode === "custom") {
-      if (!a.url) throw new Error("还没填 API 地址，去 设置 里填");
-      const base = a.url.replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
-      const r = await fetch(base + "/chat/completions", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, a.key ? { Authorization: "Bearer " + a.key } : {}), body: JSON.stringify({ model: a.model, temperature: Number(a.temp), max_tokens: Number(a.max), messages: [{ role: "system", content: system }].concat(messages) }) });
-      if (!r.ok) throw new Error("API 返回 " + r.status);
+      if (!a.url || !a.model) throw new Error("自定义 API 还没填好（地址和模型）");
+      const r = await fetch(apiBase(a.url) + "/chat/completions", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, a.key ? { Authorization: "Bearer " + a.key } : {}), body: JSON.stringify({ model: a.model, temperature: Number(a.temp), max_tokens: max, stream: false, messages: [{ role: "system", content: system }, { role: "user", content: user }] }) });
+      if (!r.ok) {
+        let m = "";
+        try {
+          m = (await r.text()).slice(0, 120);
+        } catch (e) {
+        }
+        throw new Error("API 返回 " + r.status + (m ? "：" + m : ""));
+      }
       const j = await r.json();
-      return j.choices && j.choices[0] && (j.choices[0].message ? j.choices[0].message.content : j.choices[0].text) || "";
+      const out2 = cleanAI(j && j.choices && j.choices[0] && (j.choices[0].message && j.choices[0].message.content || j.choices[0].text));
+      if (!out2) throw new Error("API 没有返回内容");
+      return out2;
     }
     const c = ctx();
-    if (!c.generateRaw) throw new Error("这个酒馆不支持后台生成，去 设置 里填自定义 API");
-    try {
-      const t = await c.generateRaw({ systemPrompt: system, prompt: messages, responseLength: Number(a.max) });
-      if (typeof t === "string") return t;
-    } catch (e) {
+    if (a.mode === "profile") {
+      const svc = c.ConnectionManagerRequestService;
+      if (!a.profile) throw new Error("还没选连接配置");
+      if (!svc || typeof svc.sendRequest !== "function") throw new Error("这个酒馆版本不支持连接配置，换成酒馆主 API 或自定义 API");
+      const res = await quietly(() => svc.sendRequest(a.profile, [{ role: "system", content: system }, { role: "user", content: user }], max, { stream: false, extractData: true, includePreset: false, includeInstruct: false }));
+      const out2 = cleanAI(typeof res === "string" ? res : res && (res.content || res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content));
+      if (!out2) throw new Error("连接配置没有返回内容");
+      return out2;
     }
-    const flat = messages.map((m) => (m.role === "user" ? "【粉丝】" : "【你】") + m.content).join("\n") + "\n【你】";
-    return await c.generateRaw(flat, "", false, false, system, Number(a.max));
+    let out = "";
+    if (typeof c.generateRaw === "function") out = cleanAI(await quietly(() => c.generateRaw.length === 0 ? c.generateRaw({ prompt: user, systemPrompt: system, responseLength: max, trimNames: false }) : c.generateRaw(user, null, false, false, system, max)));
+    else if (typeof c.generateQuietPrompt === "function") {
+      const q = system + "\n\n" + user;
+      out = cleanAI(await quietly(() => c.generateQuietPrompt.length === 0 ? c.generateQuietPrompt({ quietPrompt: q, responseLength: max, removeReasoning: true, skipWIAN: true }) : c.generateQuietPrompt(q, false, true)));
+    } else throw new Error("这个酒馆不支持后台生成，去设置里换成自定义 API");
+    if (!out) throw new Error("酒馆主 API 没有返回内容（确认酒馆已经连上 API）");
+    return out;
   }
   async function systemFor(av) {
     const c = charOf(av) || {};
@@ -194,25 +271,22 @@
     const wb = k.wb || {};
     if (wb.book) {
       const b = await loadBook(wb.book);
-      const es = entryList(b).filter((e) => !e.disable && (wb.uids == null ? e.constant : wb.uids.includes(e.uid)));
-      if (es.length) parts.push("【世界书】\n" + es.map((e) => e.content).join("\n\n"));
+      const es = entryList(b).filter((e) => !e.disable && (wb.uids == null || wb.uids.includes(e.uid)));
+      let t = es.map((e) => e.content).join("\n\n");
+      if (t.length > 8e3) t = t.slice(0, 8e3) + "…";
+      if (t) parts.push("【世界书】\n" + t);
     }
     const l = k.lang || "中文";
     if (l !== "中文" && !k.zhOnly) parts.push(S.bi ? "【语言｜最高优先级】你的母语是".concat(langName(l), "：每条消息用").concat(langName(l), "写，并在同一行末尾加「|||」再写这一条的简体中文翻译（格式：原文|||中文翻译）。") : "【语言】你的母语是".concat(langName(l), "，消息用").concat(langName(l), "写。"));
     parts.push("【规则】像真人在手机上发私信：口语、简短、自然，会叫对方「".concat(call, "」。可以连着发几条，每条单独一行。不要旁白、动作描写、心理描写，不要加引号和名字前缀，只输出消息本身。"));
     return parts.join("\n\n").replace(/\{\{char\}\}/gi, c.name || "").replace(/\{\{user\}\}/gi, call);
   }
-  function historyFor(av) {
+  function historyFor(av, call) {
     const list = (S.msgs[av] || []).slice(-Number(S.api.ctx || 30));
-    const out = [];
-    list.forEach((m) => {
-      const role = m.r === "u" ? "user" : "assistant";
-      const last = out[out.length - 1];
-      if (last && last.role === role) last.content += "\n" + m.t;
-      else out.push({ role, content: m.t });
-    });
-    if (!out.length || out[out.length - 1].role !== "user") out.push({ role: "user", content: out.length ? "（对方还没回，你可以接着发）" : "（今天还没聊过，你先发消息）" });
-    return out;
+    const nm = nameOf(av);
+    const lines = list.map((m) => (m.r === "u" ? call : nm) + "：" + m.t.replace(/\n+/g, " / "));
+    const last = list[list.length - 1];
+    return (lines.length ? "【之前的私信记录】\n" + lines.join("\n") + "\n\n" : "") + (last && last.r === "u" ? "【现在】".concat(call, " 刚给你发了消息，回复 TA。") : lines.length ? "【现在】".concat(call, " 还没回，你接着主动发几条。") : "【现在】今天还没聊过，你先主动给 ".concat(call, " 发消息。")) + "\n只输出你要发的消息，每条一行。";
   }
   function splitReply(t, name, bi) {
     const out = [];
@@ -244,7 +318,7 @@
     const miss = list.filter((m) => m.r === "c" && !m.tr && !isZh(m.t));
     if (!miss.length) return;
     try {
-      const t = await gen("你是翻译。把每一条外语逐条翻成自然的简体中文，条数和顺序不变，每条一行，不要编号，不要解释。", [{ role: "user", content: miss.map((m) => m.t.replace(/\n+/g, " / ")).join("\n") }]);
+      const t = await gen("你是翻译。把每一条外语逐条翻成自然的简体中文，条数和顺序不变，每条一行，不要编号，不要解释。", miss.map((m) => m.t.replace(/\n+/g, " / ")).join("\n"));
       const rows = String(t || "").replace(/<think>[\s\S]*?<\/think>/gi, "").split(/\n+/).map((x) => x.trim().replace(/^\d+[.、)]\s*/, "")).filter(Boolean);
       miss.forEach((m, i) => {
         if (rows[i]) m.tr = rows[i];
@@ -253,7 +327,7 @@
     } catch (e) {
     }
   }
-  const I = (p, w, sw) => '<svg viewBox="0 0 24 24" width="'.concat(w || 24, '" height="').concat(w || 24, '" fill="none" stroke="currentColor" stroke-width="').concat(sw || 1.7, '" stroke-linecap="round" stroke-linejoin="round">').concat(p, "</svg>");
+  const I = (p, w, sw2) => '<svg viewBox="0 0 24 24" width="'.concat(w || 24, '" height="').concat(w || 24, '" fill="none" stroke="currentColor" stroke-width="').concat(sw2 || 1.7, '" stroke-linecap="round" stroke-linejoin="round">').concat(p, "</svg>");
   const IC = {
     back: '<path d="M15 4.5L7.5 12 15 19.5"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/>',
@@ -279,6 +353,12 @@
     return root;
   }
   function openApp() {
+    try {
+      const c = ctx();
+      const ch = c.characterId != null && c.characters ? c.characters[c.characterId] : null;
+      if (ch && ch.avatar && !sub(ch.avatar)) subscribe(ch.avatar);
+    } catch (e) {
+    }
     ensureRoot();
     root.classList.toggle("xp-night", !!S.night);
     root.classList.toggle("xp-purple", S.theme === "purple");
@@ -646,7 +726,7 @@
   V.notice = () => {
     S.seenNotice = true;
     save();
-    return subHd("公告", xBtn, true) + '<div class="xp-body xp-scroll">'.concat([["星泡 1.2.0", "新增 MY bubble、bubble Level、商城详情页、公告页；气泡旁边的 A 按钮可以单独翻译一条消息。"], ["星泡 1.1.0", "按真实界面重做：FRIENDS / CHATS / MORE 三个页面、好友资料页、聊天室双语翻译、蓝色和紫色两种主题色。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
+    return subHd("公告", xBtn, true) + '<div class="xp-body xp-scroll">'.concat([["星泡 1.3.0", "修好了不回消息：生成方式改成和捡手机一样。API 连接可选酒馆主 API、酒馆连接配置或自定义 API，带测试连接；发完消息 TA 自动回；打开时自动加上当前聊天的角色卡，默认用它绑定的世界书全部条目，可以自己勾。设置页重做。"], ["星泡 1.2.0", "新增 MY bubble、bubble Level、商城详情页、公告页；气泡旁边的 A 按钮可以单独翻译一条消息。"], ["星泡 1.1.0", "按真实界面重做：FRIENDS / CHATS / MORE 三个页面、好友资料页、聊天室双语翻译、蓝色和紫色两种主题色。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
   };
   V.faq = () => subHd("FAQ") + '<div class="xp-body xp-scroll">'.concat([["怎么加好友？", "FRIENDS 里点一个角色，再点底部的「添加bubble好友」；或者在商城里点「购买使用券」。都不用花钱。"], ["TA 怎么开始说话？", "在聊天室里，输入框空着点发送，TA 就会给你发消息。你先发了也一样，发完再点一下发送。"], ["双语翻译怎么开？", "默认就开着。外国角色会自动用母语发消息，每条下面虚线后面是中文。没有翻译的消息，点气泡旁边的 A 就能翻译。TA 的母语在聊天室右上角 ⋮ 里改。"], ["bubble Level 怎么升？", "按订阅天数：50 天 Lv.2，100 天 Lv.3，200 天 Lv.4，300 天 Lv.5，500 天 Lv.6，1000 天 Lv.7。订阅日期在聊天室 ⋮ 里可以改。"], ["能换聊天室背景吗？", "聊天室右上角 ⋮ → 聊天室背景。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
   const toHome = () => {
@@ -719,6 +799,7 @@
       prev = m;
     });
     if (s.typing) html += '<div class="xp-m them head"><div class="xp-who">'.concat(ring(s.id, 50), '<span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(s.id)), '</b></div><div class="xp-line"><div class="xp-b typing"><i></i><i></i><i></i></div></div></div>');
+    if (s.err) html += '<div class="xp-err"><span>'.concat(esc(s.err), '</span><button type="button" data-act="retry">重试</button></div>');
     const d = dayN(k);
     return '<div class="xp-chatbg"'.concat(k.bg ? " style=\"background-image:url('".concat(k.bg, "')\"") : "", '></div>\n      <div class="xp-chd"><div class="xp-chd-r"><button type="button" class="xp-nb" data-act="back">').concat(I(IC.back), '</button><div class="xp-ct">').concat(esc(nameOf(s.id)), '</div><button type="button" class="xp-nb" data-act="find">').concat(I(IC.search), '</button><button type="button" class="xp-nb" data-act="more">').concat(I(IC.dots), "</button></div>\n        ").concat(s.finding ? '<div class="xp-find"><input type="search" placeholder="搜索聊天内容" value="'.concat(esc(s.find || ""), '" data-find="1"><button type="button" data-act="findx">取消</button></div>') : '<div class="xp-dd"><span class="xp-wm">bubble</span>'.concat(heart, "<b>+ ").concat(d, "</b></div>"), '</div>\n      <div class="xp-msgs xp-scroll">').concat(html || '<div class="xp-sys">这是和 '.concat(esc(nameOf(s.id)), " 的 bubble 聊天室。输入框空着点发送，ARTIST 就会给你发消息。</div>"), '</div>\n      <div class="xp-in"><div class="xp-field"><textarea rows="1" data-in="1"></textarea><button type="button" class="xp-emo" data-act="emo">').concat(I(IC.smile, 26, 1.5), '</button></div><button type="button" class="xp-send" data-act="send" aria-label="发送">').concat(I(IC.plane, 28, 1.4), "</button></div>");
   };
@@ -733,6 +814,7 @@
     ta.addEventListener("input", () => {
       s.draft = ta.value;
       fit();
+      if (ta.value) clearTimeout(s.autoT);
     });
     fit();
     const fd = el.querySelector("[data-find]");
@@ -785,9 +867,24 @@
           list.push({ r: "u", t: v, ts: Date.now() });
           k.t = Date.now();
           s.draft = "";
+          s.err = "";
           save();
           render();
-        } else reply(s);
+          if (S.auto !== false) {
+            clearTimeout(s.autoT);
+            s.autoT = setTimeout(() => {
+              if (top() === s) reply(s);
+            }, 1800);
+          }
+        } else {
+          clearTimeout(s.autoT);
+          reply(s);
+        }
+        return;
+      }
+      if (av === "retry") {
+        s.err = "";
+        reply(s);
         return;
       }
       const tb = t.closest("[data-tr]");
@@ -870,7 +967,9 @@
     try {
       const c = charOf(id);
       const bi = biOn(id);
-      const text = await gen(await systemFor(id), historyFor(id));
+      const me0 = await myPersona();
+      const call0 = (sub(id) || {}).call || me0.name;
+      const text = await gen(await systemFor(id), historyFor(id, call0));
       const parts = splitReply(text, c && c.name, bi);
       const list = S.msgs[id] = S.msgs[id] || [];
       if (!parts.length) toast("TA 没有发消息");
@@ -894,7 +993,7 @@
         }
       }
     } catch (e) {
-      toast(e.message || "生成失败");
+      s.err = e.message || "生成失败";
     }
     s.typing = false;
     busy = false;
@@ -911,8 +1010,12 @@
     const me = await myPersona();
     const sinceV = new Date(k.since);
     const sv = sinceV.getFullYear() + "-" + String(sinceV.getMonth() + 1).padStart(2, "0") + "-" + String(sinceV.getDate()).padStart(2, "0");
-    const field = (key, val, ph) => '<div class="xp-fr"><input data-k="'.concat(key, '" value="').concat(esc(val), '" placeholder="').concat(esc(ph), '"><button type="button" class="xp-clr" data-clr="').concat(key, '">').concat(I(IC.x, 13, 2), "</button></div>");
-    return nav("聊天室设置") + '<div class="xp-body xp-scroll">\n      <div class="xp-hello sm">'.concat(ring(s.id, 72), "<b>").concat(esc(c.name || ""), "</b><p>订阅第 ").concat(dayN(k), ' 天</p></div>\n      <div class="xp-gl">TA 的备注名</div><div class="xp-card">').concat(field("remark", k.remark, c.name || ""), '</div>\n      <div class="xp-gl">TA 怎么叫你</div><div class="xp-card">').concat(field("call", k.call, me.name), '</div>\n      <div class="xp-gl">订阅日期（决定 +天数）</div><div class="xp-card"><div class="xp-fr"><input type="date" data-since="1" value="').concat(sv, '"></div></div>\n      <div class="xp-gl">TA 的母语</div><div class="xp-card"><div class="xp-fr"><select data-lang="1">').concat(LANGS.concat(LANGS.includes(k.lang) ? [] : [k.lang]).map((l) => '<option value="'.concat(esc(l), '"').concat(l === k.lang ? " selected" : "", ">").concat(esc(l === "中文" ? "中文" : langName(l) + " · " + l), "</option>")).join(""), "</select></div>").concat(k.lang !== "中文" ? '<button type="button" class="xp-cell chk'.concat(k.zhOnly ? " on" : "", '" data-act="zh"><span class="xp-ck">').concat(I(IC.check, 14, 2), '</span><span>让 TA 说中文</span></button><button type="button" class="xp-cell chk').concat(k.trOff ? "" : " on", '" data-act="troff"><span class="xp-ck">').concat(I(IC.check, 14, 2), "</span><span>默认显示翻译</span></button>") : "", '</div>\n      <div class="xp-gl">聊天室背景</div><div class="xp-card"><button type="button" class="xp-cell" data-act="bg"><span>').concat(k.bg ? "换一张" : "选一张图片", "</span>").concat(k.bg ? '<i class="xp-thumb" style="background-image:url(\''.concat(k.bg, "')\"></i>") : I(IC.chev, 16), "</button>").concat(k.bg ? '<button type="button" class="xp-cell" data-act="bgx"><span>恢复默认背景</span></button>' : "", '</div>\n      <div class="xp-gl">世界书</div><div class="xp-card"><div class="xp-fr"><select data-book="1"><option value="">不用世界书</option>').concat(names.map((n) => '<option value="'.concat(esc(n), '"').concat(n === wb.book ? " selected" : "", ">").concat(esc(n)).concat(n === boundBook(c) ? "（角色绑定）" : "", "</option>")).join(""), "</select></div></div>\n      ").concat(wb.book ? '<div class="xp-gl">条目<em>'.concat(wb.uids == null ? "没选就只用常驻条目" : "已选 " + wb.uids.length + " 条", '</em><button type="button" class="xp-lk" data-act="all">全选</button><button type="button" class="xp-lk" data-act="none">清空</button></div><div class="xp-card">').concat(es.map((e) => '<button type="button" class="xp-cell chk'.concat((wb.uids == null ? e.constant : wb.uids.includes(e.uid)) ? " on" : "", '" data-uid="').concat(e.uid, '"><span class="xp-ck">').concat(I(IC.check, 14, 2), '</span><span class="xp-en"><b>').concat(esc(entryName(e)), "</b><em>").concat(esc(String(e.content || "").slice(0, 50)), "</em></span></button>")).join("") || '<div class="xp-empty sm">没有条目</div>', "</div>") : "", '\n      <div class="xp-card" style="margin-top:22px"><button type="button" class="xp-cell red" data-act="clear"><span>清空聊天记录</span></button><button type="button" class="xp-cell red" data-act="unsub"><span>取消订阅</span></button></div></div>');
+    const field = (key, label, val, ph) => '<label class="xp-li"><span class="xp-lt"><b>'.concat(label, '</b></span><input data-k="').concat(key, '" value="').concat(esc(val), '" placeholder="').concat(esc(ph), '"><button type="button" class="xp-clr" data-clr="').concat(key, '">').concat(I(IC.x, 12, 2), "</button></label>");
+    const chk = (on, label, act, sub2) => '<div class="xp-li"><span class="xp-lt"><b>'.concat(label, "</b>").concat(sub2 ? "<em>".concat(sub2, "</em>") : "", "</span>").concat(sw(act, on).replace("data-sw", "data-act"), "</div>");
+    return subHd("聊天室设置") + '<div class="xp-body xp-scroll xp-set">\n      <div class="xp-hello sm">'.concat(ring(s.id, 72), "<b>").concat(esc(c.name || ""), "</b><p>D+").concat(dayN(k), '</p></div>\n      <div class="xp-st">资料</div>\n      ').concat(field("remark", "备注名", k.remark, c.name || "")).concat(field("call", "TA 叫你", k.call, me.name), '\n      <label class="xp-li"><span class="xp-lt"><b>订阅日期</b><em>决定 + 天数</em></span><input type="date" data-since="1" value="').concat(sv, '"></label>\n      <div class="xp-st">语言</div>\n      <label class="xp-li"><span class="xp-lt"><b>TA 的母语</b></span><select data-lang="1">').concat(LANGS.concat(LANGS.includes(k.lang) ? [] : [k.lang]).map((l) => '<option value="'.concat(esc(l), '"').concat(l === k.lang ? " selected" : "", ">").concat(esc(l === "中文" ? "中文" : langName(l) + " · " + l), "</option>")).join(""), "</select></label>\n      ").concat(k.lang !== "中文" ? chk(k.zhOnly, "让 TA 说中文", "zh") + chk(!k.trOff, "默认显示翻译", "troff") : "", '\n      <div class="xp-st">世界书</div>\n      <label class="xp-li"><span class="xp-lt"><b>用哪本</b></span><select data-book="1"><option value="">不用世界书</option>').concat(names.map((n) => '<option value="'.concat(esc(n), '"').concat(n === wb.book ? " selected" : "", ">").concat(esc(n)).concat(n === boundBook(c) ? "（绑定）" : "", "</option>")).join(""), "</select></label>\n      ").concat(wb.book ? '<div class="xp-li thin"><span class="xp-lt"><em>'.concat(wb.uids == null ? "默认用全部条目，点一条就能取消" : "已选 " + wb.uids.length + " / " + es.length + " 条", '</em></span><button type="button" class="xp-lk" data-act="all">全选</button><button type="button" class="xp-lk" data-act="none">清空</button></div>').concat(es.map((e) => {
+      const on = wb.uids == null || wb.uids.includes(e.uid);
+      return '<button type="button" class="xp-li" data-uid="'.concat(e.uid, '"><span class="xp-lt"><b>').concat(esc(entryName(e)), "</b><em>").concat(esc(String(e.content || "").replace(/\s+/g, " ").slice(0, 40)), '</em></span><span class="xp-cb').concat(on ? " on" : "", '">').concat(I(IC.check, 14, 2.2), "</span></button>");
+    }).join("") || '<p class="xp-tip">这本世界书没有条目</p>') : "", '\n      <div class="xp-st">背景</div>\n      <button type="button" class="xp-li" data-act="bg"><span class="xp-lt"><b>聊天室背景</b></span>').concat(k.bg ? '<i class="xp-thumb" style="background-image:url(\''.concat(k.bg, "')\"></i>") : I(IC.chev, 18, 1.5), "</button>\n      ").concat(k.bg ? '<button type="button" class="xp-li" data-act="bgx"><span class="xp-lt"><b>恢复默认背景</b></span></button>' : "", '\n      <button type="button" class="xp-quit" data-act="clear">清空聊天记录</button><button type="button" class="xp-quit" data-act="unsub">删除好友</button></div>');
   };
   A.room = (el, s) => {
     const k = sub(s.id);
@@ -1019,7 +1122,7 @@
       const u = t.closest("[data-uid]");
       if (u) {
         const b = await loadBook(k.wb.book);
-        if (k.wb.uids == null) k.wb.uids = entryList(b).filter((x) => x.constant).map((x) => x.uid);
+        if (k.wb.uids == null) k.wb.uids = entryList(b).filter((x) => !x.disable).map((x) => x.uid);
         const id = +u.dataset.uid;
         const i = k.wb.uids.indexOf(id);
         if (i >= 0) k.wb.uids.splice(i, 1);
@@ -1030,29 +1133,25 @@
       }
     });
   };
-  V.settings = async () => {
+  const sw = (k, on) => '<button type="button" class="xp-sw'.concat(on ? " on" : "", '" data-sw="').concat(k, '"><i></i></button>');
+  const radio = (grp, v, cur, label, sub2) => '<button type="button" class="xp-li" data-rd="'.concat(grp, '" data-v="').concat(esc(v), '"><span class="xp-lt"><b>').concat(label, "</b>").concat(sub2 ? "<em>".concat(sub2, "</em>") : "", "</span>").concat(String(v) === String(cur) ? '<span class="xp-ok">'.concat(I(IC.check, 22, 2), "</span>") : "", "</button>");
+  V.settings = async (s) => {
     const a = S.api;
-    const me = await myPersona();
-    const ps = await personas();
-    const seg = (k, list, cur) => '<div class="xp-seg">'.concat(list.map((x) => '<button type="button" class="'.concat(String(cur) === String(x[0]) ? "on" : "", '" data-seg="').concat(k, '" data-v="').concat(x[0], '">').concat(x[1], "</button>")).join(""), "</div>");
-    return nav("设置") + '<div class="xp-body xp-scroll">\n      <div class="xp-gl">我</div><div class="xp-card"><div class="xp-fr"><select data-persona="1">'.concat(ps.map((p) => '<option value="'.concat(esc(p.id), '"').concat(p.id === me.id ? " selected" : "", ">").concat(esc(p.name), "</option>")).join("") || "<option>".concat(esc(me.name), "</option>"), '</select></div></div>\n      <div class="xp-gl">回复用哪个 API</div><div class="xp-card pad">').concat(seg("mode", [["st", "酒馆当前的连接"], ["custom", "自定义 API"]], a.mode), "</div>\n      ").concat(a.mode === "custom" ? '<div class="xp-card"><div class="xp-fr"><input data-api="url" value="'.concat(esc(a.url), '" placeholder="地址 https://…/v1" autocapitalize="off"></div><div class="xp-fr"><input data-api="key" type="password" value="').concat(esc(a.key), '" placeholder="密钥 sk-…" autocomplete="off"></div>').concat((a.models || []).length ? '<div class="xp-fr"><select data-api="model"><option value="">选一个模型</option>'.concat(a.models.map((m) => "<option".concat(m === a.model ? " selected" : "", ">").concat(esc(m), "</option>")).join(""), "</select></div>") : "", '<div class="xp-fr"><input data-api="model" value="').concat(esc(a.model), '" placeholder="模型名"><button type="button" class="xp-lk" data-act="pull">拉取模型</button></div></div>') : "", '\n      <div class="xp-gl">回复</div><div class="xp-card pad"><div class="xp-sl"><span>温度</span><input type="range" min="0" max="2" step="0.05" value="').concat(a.temp, '" data-r="temp"><em>').concat(a.temp, '</em></div><div class="xp-sl"><span>最长回复</span><input type="range" min="100" max="4000" step="50" value="').concat(a.max, '" data-r="max"><em>').concat(a.max, '</em></div><div class="xp-sl"><span>带上几条记录</span><input type="range" min="4" max="100" step="2" value="').concat(a.ctx, '" data-r="ctx"><em>').concat(a.ctx, '</em></div></div>\n      <div class="xp-gl">双语翻译</div><div class="xp-card pad">').concat(seg("bi", [[1, "开"], [0, "关"]], S.bi ? 1 : 0), '<p class="xp-tip">外国角色用母语发消息，每条下面虚线后面是中文翻译。点一条消息可以收起这一条的翻译。</p></div>\n      <div class="xp-gl">主题色</div><div class="xp-card pad">').concat(seg("theme", [["blue", "蓝色"], ["purple", "紫色"]], S.theme), '</div>\n      <div class="xp-gl">外观</div><div class="xp-card pad">').concat(seg("night", [[0, "日间"], [1, "夜间"]], S.night ? 1 : 0), '</div>\n      <div class="xp-card" style="margin-top:22px"><button type="button" class="xp-cell red" data-act="quit"><span>退出星泡</span></button></div>\n      <div class="xp-gl">入口</div><div class="xp-card pad">').concat(seg("fab", [[1, "显示悬浮按钮"], [0, "只放在魔法棒里"]], S.fab.show ? 1 : 0), "</div></div>");
+    const ps = profiles();
+    const c = ctx();
+    const cur = c.onlineStatus && c.onlineStatus !== "no_connection" ? c.onlineStatus : "";
+    const inp = (k, ph, type) => '<label class="xp-li"><span class="xp-lt"><b>'.concat(ph[0], '</b></span><input data-api="').concat(k, '" ').concat(type ? 'type="'.concat(type, '"') : "", ' value="').concat(esc(a[k] || ""), '" placeholder="').concat(esc(ph[1]), '" autocapitalize="off" autocomplete="off" spellcheck="false"><button type="button" class="xp-clr" data-clr="').concat(k, '">').concat(I(IC.x, 12, 2), "</button></label>");
+    const sl = (k, label, min, max, step) => '<div class="xp-li sl"><span class="xp-lt"><b>'.concat(label, '</b></span><input type="range" min="').concat(min, '" max="').concat(max, '" step="').concat(step, '" value="').concat(a[k], '" data-r="').concat(k, '"><em>').concat(a[k], "</em></div>");
+    return subHd("设置") + '<div class="xp-body xp-scroll xp-set">\n      <div class="xp-st">API 连接</div>\n      '.concat(radio("mode", "st", a.mode, "酒馆主 API", cur ? "现在连着：" + esc(cur) : "用酒馆插头里连着的那个"), "\n      ").concat(radio("mode", "profile", a.mode, "酒馆连接配置", ps.length ? "从酒馆保存的连接配置里选" : "酒馆里还没有保存的连接配置"), "\n      ").concat(radio("mode", "custom", a.mode, "自定义 API", "填地址、密钥和模型"), "\n      ").concat(a.mode === "profile" ? '<div class="xp-sub">'.concat(ps.map((p) => radio("profile", p.id, a.profile, esc(p.name), esc([p.api, p.model].filter(Boolean).join(" · ")))).join("") || '<p class="xp-tip">在酒馆 插头 → 连接配置 里保存一个，就会出现在这里。</p>', "</div>") : "", "\n      ").concat(a.mode === "custom" ? '<div class="xp-sub">'.concat(inp("url", ["地址", "https://…/v1"])).concat(inp("key", ["密钥", "sk-…"], "password"), '\n        <div class="xp-li"><span class="xp-lt"><b>模型</b></span>').concat((a.models || []).length ? '<select data-api="model"><option value="">选一个</option>'.concat(a.models.map((m) => "<option".concat(m === a.model ? " selected" : "", ">").concat(esc(m), "</option>")).join(""), "</select>") : '<input data-api="model" value="'.concat(esc(a.model || ""), '" placeholder="先拉取，或者直接填">'), '<button type="button" class="xp-lk" data-act="pull">').concat(s.pulling ? "拉取中…" : "拉取", "</button></div></div>") : "", '\n      <button type="button" class="xp-test" data-act="test">').concat(s.testing ? "测试中…" : "测试连接", "</button>\n      ").concat(s.testMsg ? '<p class="xp-tres '.concat(s.testOk ? "ok" : "bad", '">').concat(esc(s.testMsg), "</p>") : "", '\n      <div class="xp-st">回复</div>\n      <div class="xp-li"><span class="xp-lt"><b>发完自动回复</b><em>关掉就要输入框空着再点一下发送</em></span>').concat(sw("auto", S.auto !== false), '</div>\n      <div class="xp-li"><span class="xp-lt"><b>双语翻译</b><em>外国角色原文下面带中文</em></span>').concat(sw("bi", S.bi), "</div>\n      ").concat(sl("temp", "温度", 0, 2, 0.05)).concat(sl("max", "最长回复", 100, 4e3, 50)).concat(sl("ctx", "带上几条记录", 4, 100, 2), '\n      <div class="xp-st">外观</div>\n      ').concat(radio("theme", "blue", S.theme, "蓝色")).concat(radio("theme", "purple", S.theme, "紫色"), '\n      <div class="xp-li"><span class="xp-lt"><b>夜间模式</b></span>').concat(sw("night", S.night), '</div>\n      <div class="xp-li"><span class="xp-lt"><b>悬浮按钮</b><em>关掉后从魔法棒菜单打开</em></span>').concat(sw("fab", S.fab.show), '</div>\n      <button type="button" class="xp-quit" data-act="quit">退出星泡</button></div>');
   };
   A.settings = (el, s) => {
     const keep = () => {
       s.y = el.querySelector(".xp-scroll").scrollTop;
     };
-    const ps = el.querySelector("[data-persona]");
-    ps.addEventListener("change", () => {
-      S.me.persona = ps.value;
-      save();
-    });
     el.querySelectorAll("[data-api]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" ? "change" : "input", () => {
       S.api[inp.dataset.api] = inp.value.trim();
+      s.testMsg = "";
       save();
-      if (inp.tagName === "SELECT") {
-        keep();
-        render();
-      }
     }));
     el.querySelectorAll("[data-r]").forEach((r) => r.addEventListener("input", () => {
       S.api[r.dataset.r] = Number(r.value);
@@ -1067,15 +1166,40 @@
         pop();
         return;
       }
-      const sg = t.closest("[data-seg]");
-      if (sg) {
-        const k = sg.dataset.seg, v = sg.dataset.v;
-        if (k === "mode") S.api.mode = v;
-        else if (k === "bi") S.bi = v === "1";
-        else if (k === "night") S.night = v === "1";
-        else if (k === "theme") S.theme = v;
+      if (av === "quit") {
+        stack = [{ v: "home" }];
+        closeApp();
+        return;
+      }
+      const cl = t.closest("[data-clr]");
+      if (cl) {
+        e.preventDefault();
+        S.api[cl.dataset.clr] = "";
+        save();
+        keep();
+        render();
+        return;
+      }
+      const rd = t.closest("[data-rd]");
+      if (rd) {
+        const g = rd.dataset.rd, v = rd.dataset.v;
+        if (g === "mode") S.api.mode = v;
+        else if (g === "profile") S.api.profile = v;
+        else if (g === "theme") S.theme = v;
+        s.testMsg = "";
+        save();
+        keep();
+        render();
+        return;
+      }
+      const w = t.closest("[data-sw]");
+      if (w) {
+        const k = w.dataset.sw;
+        if (k === "auto") S.auto = S.auto === false;
+        else if (k === "bi") S.bi = !S.bi;
+        else if (k === "night") S.night = !S.night;
         else if (k === "fab") {
-          S.fab.show = v === "1";
+          S.fab.show = !S.fab.show;
           fab();
         }
         save();
@@ -1083,27 +1207,41 @@
         render();
         return;
       }
-      if (av === "quit") {
-        stack = [{ v: "home" }];
-        closeApp();
-        return;
-      }
       if (av === "pull") {
         if (!S.api.url) {
           toast("先填地址");
           return;
         }
-        a.textContent = "拉取中…";
+        s.pulling = true;
+        keep();
+        render();
         try {
-          const r = await fetch(S.api.url.replace(/\/+$/, "").replace(/\/chat\/completions$/, "") + "/models", { headers: S.api.key ? { Authorization: "Bearer " + S.api.key } : {} });
-          const j = await r.json();
-          S.api.models = (j.data || j.models || []).map((m) => m.id || m.name || m).filter((x) => typeof x === "string").sort();
+          S.api.models = await fetchModels(S.api.url, S.api.key);
+          if (!S.api.model && S.api.models[0]) S.api.model = S.api.models[0];
           save();
           toast("拉到 " + S.api.models.length + " 个模型");
         } catch (x) {
-          toast("拉取失败：" + (x.message || x));
+          toast(x.message || "拉取失败");
         }
+        s.pulling = false;
+        render();
+        return;
+      }
+      if (av === "test") {
+        if (s.testing) return;
+        s.testing = true;
+        s.testMsg = "";
         keep();
+        render();
+        try {
+          const r = await gen("你是连接测试。只回复：连接成功", "回复：连接成功");
+          s.testOk = true;
+          s.testMsg = "连接成功：" + r.slice(0, 40);
+        } catch (x) {
+          s.testOk = false;
+          s.testMsg = x.message || String(x);
+        }
+        s.testing = false;
         render();
       }
     });
