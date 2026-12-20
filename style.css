@@ -326,6 +326,7 @@
 #xp-root *{touch-action:manipulation}
 #xp-root .xp-nb{min-width:44px;min-height:44px}
 #xp-root .xp-scr.xp-anim{animation-duration:.12s}
+#xp-root .xp-cardv{max-height:60vh;overflow-y:auto;font-size:14px;line-height:1.6;color:var(--x-ink);white-space:normal;word-break:break-word}
 
 /* 旧内核 flex gap 兜底 */
 #xp-root.xp-nogap .xp-row>*+*{margin-left:14px}
