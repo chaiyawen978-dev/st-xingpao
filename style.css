@@ -74,7 +74,8 @@
 #xp-root .xp-m.them .xp-b{max-width:calc(100% - 52px);background:var(--x-them);color:var(--x-them-ink);border-radius:4px 20px 20px 20px;padding:11px 14px;font-size:15.5px;line-height:1.5;word-break:break-word}
 #xp-root .xp-btr{margin:11px -14px 0;padding:11px 14px 0;border-top:1.5px dashed #E6E6E6;color:var(--x-tr);font-weight:400}
 #xp-root .xp-btr.wait{color:var(--x-time)}
-#xp-root .xp-side{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+#xp-root .xp-side{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+#xp-root .xp-ab{width:30px;height:30px;display:flex;align-items:center;justify-content:center;color:#A9A9A9;margin-left:-2px}
 #xp-root .xp-m em{flex:none;font-style:normal;font-size:12px;color:var(--x-time);white-space:nowrap;padding-bottom:2px}
 #xp-root .xp-trb{width:32px;height:32px;border-radius:50%;background:#D5D5D5;color:#fff;display:flex;align-items:center;justify-content:center}
 #xp-root .xp-trb.on{background:#C4C4C4}
@@ -202,3 +203,40 @@
 #xp-root .xp-lv div{display:flex;flex-direction:column;align-items:center;gap:6px}
 #xp-root .xp-lv b{font-size:30px;font-weight:800;color:var(--x-acc)}
 #xp-root .xp-lv em{font-style:normal;font-size:13px;color:var(--x-sub)}
+
+/* 子页面 */
+#xp-root .xp-sh{flex:none;display:flex;align-items:center;height:62px;padding:0 10px 0 8px}
+#xp-root .xp-sh h2{margin:0 0 0 4px;font-size:20px;font-weight:800;letter-spacing:-.01em}
+#xp-root .xp-sh h2.nx{margin-left:18px}
+#xp-root .xp-shr{margin-left:auto;display:flex}
+#xp-root .xp-none2{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;height:100%;padding-bottom:60px;text-align:center}
+#xp-root .xp-none2 p{margin:0;font-size:14.5px;color:#A6A6A6;line-height:1.6}
+#xp-root .xp-op{height:34px;padding:0 18px;border:1.5px solid #BFDCF4;border-radius:17px;color:#3A8DDC;font-size:13.5px;font-weight:700;text-align:center}
+#xp-root .xp-lvr{display:flex;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--x-line)}
+#xp-root .xp-lvm{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+#xp-root .xp-lvm b{font-size:16px;font-weight:700}
+#xp-root .xp-lvb{font-style:normal;font-size:12px;font-weight:800;color:var(--x-acc);margin-left:auto}
+#xp-root .xp-bar{height:5px;border-radius:3px;background:#ECECEC;overflow:hidden}
+#xp-root .xp-bar i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--x-p1),var(--x-p2))}
+#xp-root .xp-sg{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding-top:6px}
+#xp-root .xp-sc{display:flex;flex-direction:column;gap:6px}
+#xp-root .xp-sc span{display:block;width:100%;aspect-ratio:1/1;border-radius:14px;background:#E4E4E4 center/cover no-repeat}
+#xp-root .xp-sc b{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#xp-root .xp-sc em{font-style:normal;font-size:12px;color:var(--x-sub)}
+#xp-root .xp-v-buy{background:#3A3A44}
+#xp-root .xp-v-buy .xp-sh{background:var(--x-bg)}
+#xp-root .xp-buyb{padding:0 0 96px;background:#3A3A44}
+#xp-root .xp-hero{height:236px;background:#555 center 22%/cover no-repeat}
+#xp-root .xp-dk{margin-top:-14px;position:relative;background:#3A3A44;border-radius:18px 18px 0 0;padding:28px 24px 10px;color:#fff}
+#xp-root .xp-dk h3{margin:0 0 18px;font-size:23px;font-weight:800}
+#xp-root .xp-dkl{height:1px;background:rgba(255,255,255,.1);margin:0 0 18px}
+#xp-root .xp-dk p{margin:0 0 20px;font-size:13px;line-height:1.6;color:rgba(255,255,255,.72)}
+#xp-root .xp-dk p.w{color:#fff;font-weight:600;margin-bottom:24px}
+#xp-root .xp-dk h4{margin:0 0 10px;font-size:13.5px;font-weight:800}
+#xp-root .xp-tk{background:#33333C;border-radius:12px;padding:20px 22px 18px;margin-bottom:28px}
+#xp-root .xp-tk b{display:block;font-size:16px;font-weight:700;margin-bottom:22px}
+#xp-root .xp-tk span{display:flex;justify-content:flex-end;align-items:baseline;gap:4px}
+#xp-root .xp-tk strong{font-size:19px;font-weight:800}
+#xp-root .xp-tk em{font-style:normal;font-size:13px;color:rgba(255,255,255,.45)}
+#xp-root .xp-more{display:block;width:100%;text-align:center;font-size:13.5px;color:rgba(255,255,255,.6);padding:4px 0 16px}
+#xp-root .xp-buybtn{position:absolute;left:0;right:0;bottom:0;z-index:3;height:calc(60px + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);background:#4A93DE;color:#fff;font-size:15.5px;font-weight:600;text-align:center;border-radius:0 26px 0 0}

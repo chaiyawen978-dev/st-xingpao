@@ -458,7 +458,7 @@
       const me = await myPersona();
       head = '<div class="xp-th"><h1>MORE</h1><span><button type="button" class="xp-nb" data-act="set">'.concat(I(IC2.hex, 28, 1.4), "</button></span></div>");
       const it = (k, ic, t, dot) => '<button type="button" class="xp-mi" data-mi="'.concat(k, '">').concat(I(ic, 30, 1.3), "<b>").concat(t, "</b>").concat(dot ? '<i class="xp-bd"></i>' : "").concat(I(IC.chev, 22, 1.5), "</button>");
-      body = '<div class="xp-meBig"><span class="xp-av" style="width:172px;height:172px'.concat(myAv(me) ? ";background-image:url('".concat(myAv(me), "')") : "", '"></span><b>').concat(esc(me.name), "</b>").concat(S.me.email ? "<em>".concat(esc(S.me.email), "</em>") : "", '</div><div class="xp-hr"></div>\n        ').concat(it("mine", IC2.user, "My bubble")).concat(it("store", IC2.store, "STORE")).concat(it("notice", IC2.horn, "Notice", !S.seenNotice)).concat(it("faq", IC2.faq, "FAQ")).concat(it("level", IC2.level, "bubble Level")).concat(it("house", IC2.house, "bubble HOUSE"));
+      body = '<div class="xp-meBig"><span class="xp-av" data-act="meav" style="width:172px;height:172px'.concat(myAv(me) ? ";background-image:url('".concat(myAv(me), "')") : "", '"></span><b>').concat(esc(me.name), "</b>").concat(S.me.email ? "<em>".concat(esc(S.me.email), "</em>") : "", '</div><div class="xp-hr"></div>\n        ').concat(it("mine", IC2.user, "My bubble")).concat(it("store", IC2.store, "STORE")).concat(it("notice", IC2.horn, "Notice", !S.seenNotice)).concat(it("faq", IC2.faq, "FAQ")).concat(it("level", IC2.level, "bubble Level")).concat(it("house", IC2.house, "bubble HOUSE"));
     }
     const tb = (k) => '<button type="button" class="xp-tb'.concat(k === tab ? " on" : "", '" data-tab="').concat(k, '">').concat(I(TABI[k][k === tab ? 1 : 0], 30, 1.4)).concat(k === "more" && !S.seenNotice ? '<i class="xp-bd"></i>' : "", "</button>");
     return '<div class="xp-sky"></div>'.concat(head, '<div class="xp-body xp-scroll xp-tabbody">').concat(body, '</div><div class="xp-tabs">').concat(tb("friends")).concat(tb("chats")).concat(tb("more"), "</div>");
@@ -514,10 +514,7 @@
         return;
       }
       if (av === "store") {
-        s.tab = "friends";
-        s.fr = false;
-        s.y = 0;
-        render();
+        push("store");
         return;
       }
       if (av === "set") {
@@ -525,7 +522,11 @@
         return;
       }
       if (av === "mine") {
-        push("mine");
+        push("meEdit");
+        return;
+      }
+      if (av === "meav") {
+        push("meEdit");
         return;
       }
       const un = t.closest("[data-unsub]");
@@ -554,12 +555,8 @@
       const mi = t.closest("[data-mi]");
       if (mi) {
         const k = mi.dataset.mi;
-        if (k === "store") {
-          s.tab = "friends";
-          s.y = 0;
-          render();
-        } else if (k === "house") push("settings");
-        else push(k);
+        if (k === "house") push("settings");
+        else push(k === "mine" ? "mybub" : k);
         return;
       }
       const c = t.closest("[data-chat]");
@@ -584,12 +581,12 @@
     stack.pop();
     push("chat", { id: s.id });
   });
-  V.mine = async () => {
+  V.meEdit = async () => {
     const me = await myPersona();
     const ps = await personas();
-    return nav("My bubble") + '<div class="xp-body xp-scroll"><div class="xp-meBig sm"><button type="button" data-act="av"><span class="xp-av" style="width:110px;height:110px'.concat(myAv(me) ? ";background-image:url('".concat(myAv(me), "')") : "", '"></span></button><em>点头像换图片</em></div>\n      <div class="xp-gl">用哪个用户角色</div><div class="xp-card"><div class="xp-fr"><select data-persona="1">').concat(ps.map((p) => '<option value="'.concat(esc(p.id), '"').concat(p.id === me.id ? " selected" : "", ">").concat(esc(p.name), "</option>")).join("") || "<option>".concat(esc(me.name), "</option>"), '</select></div></div>\n      <div class="xp-gl">名字下面那一行</div><div class="xp-card"><div class="xp-fr"><input data-email="1" value="').concat(esc(S.me.email || ""), '" placeholder="空着就不显示"><button type="button" class="xp-clr" data-act="ex">').concat(I(IC.x, 13, 2), "</button></div></div>\n      ").concat(S.me.avatar ? '<div class="xp-card" style="margin-top:18px"><button type="button" class="xp-cell red" data-act="avx"><span>用回用户角色的头像</span></button></div>' : "", "</div>");
+    return nav("我的资料") + '<div class="xp-body xp-scroll"><div class="xp-meBig sm"><button type="button" data-act="av"><span class="xp-av" style="width:110px;height:110px'.concat(myAv(me) ? ";background-image:url('".concat(myAv(me), "')") : "", '"></span></button><em>点头像换图片</em></div>\n      <div class="xp-gl">用哪个用户角色</div><div class="xp-card"><div class="xp-fr"><select data-persona="1">').concat(ps.map((p) => '<option value="'.concat(esc(p.id), '"').concat(p.id === me.id ? " selected" : "", ">").concat(esc(p.name), "</option>")).join("") || "<option>".concat(esc(me.name), "</option>"), '</select></div></div>\n      <div class="xp-gl">名字下面那一行</div><div class="xp-card"><div class="xp-fr"><input data-email="1" value="').concat(esc(S.me.email || ""), '" placeholder="空着就不显示"><button type="button" class="xp-clr" data-act="ex">').concat(I(IC.x, 13, 2), "</button></div></div>\n      ").concat(S.me.avatar ? '<div class="xp-card" style="margin-top:18px"><button type="button" class="xp-cell red" data-act="avx"><span>用回用户角色的头像</span></button></div>' : "", "</div>");
   };
-  A.mine = (el) => {
+  A.meEdit = (el) => {
     el.querySelector("[data-persona]").addEventListener("change", (e) => {
       S.me.persona = e.target.value;
       save();
@@ -620,21 +617,85 @@
       }
     });
   };
+  const subHd = (title, right, x) => '<div class="xp-sh">'.concat(x ? "" : '<button type="button" class="xp-nb" data-act="back">'.concat(I(IC.back, 28, 1.4), "</button>"), "<h2").concat(x ? ' class="nx"' : "", ">").concat(title, '</h2><span class="xp-shr">').concat(right || "", "</span></div>");
+  const xBtn = '<button type="button" class="xp-nb" data-act="close">'.concat(I(IC.x, 28, 1.3), "</button>");
+  const lvOf = (k) => {
+    const d = dayN(k);
+    return d >= 1e3 ? 7 : d >= 500 ? 6 : d >= 300 ? 5 : d >= 200 ? 4 : d >= 100 ? 3 : d >= 50 ? 2 : 1;
+  };
+  const LVN = [0, 1, 50, 100, 200, 300, 500, 1e3];
+  V.mybub = () => subHd("MY bubble", '<button type="button" class="xp-nb" data-act="store">'.concat(I(IC2.store, 26, 1.4), "</button>")) + '<div class="xp-body xp-scroll">'.concat(S.subs.length ? S.subs.map((k) => '<button type="button" class="xp-cr" data-chat="'.concat(esc(k.id), '">').concat(ring(k.id, 58), '<span class="xp-rm"><span class="xp-rt"><span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(k.id)), '</b></span><span class="xp-rs">订阅中 · D+').concat(dayN(k), "</span></span>").concat(I(IC.chev, 20, 1.5), "</button>")).join("") : '<div class="xp-none2"><p>请在商城购买bubble。</p><button type="button" class="xp-op" data-act="store">转到商城</button></div>', "</div>");
+  V.level = () => subHd("bubble Level", '<button type="button" class="xp-nb" data-act="info">'.concat(I('<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".9" fill="currentColor" stroke="none"/>', 28, 1.4), "</button>")) + '<div class="xp-body xp-scroll">'.concat(S.subs.length ? S.subs.map((k) => {
+    const lv = lvOf(k), d = dayN(k);
+    const lo = LVN[lv], hi = LVN[lv + 1] || lo;
+    const pct = hi > lo ? Math.min(100, Math.round((d - lo) / (hi - lo) * 100)) : 100;
+    return '<div class="xp-lvr">'.concat(ring(k.id, 54), '<div class="xp-lvm"><div class="xp-rt"><b>').concat(esc(nameOf(k.id)), '</b><em class="xp-lvb">Lv.').concat(lv, '</em></div><div class="xp-bar"><i style="width:').concat(pct, '%"></i></div><span class="xp-rs">D+').concat(d).concat(hi > lo ? " · 再过 ".concat(hi - d, " 天升到 Lv.").concat(lv + 1) : " · 最高等级", "</span></div></div>");
+  }).join("") : '<div class="xp-none2"><p>订阅 bubble 后<br>即可查看我的 bubble Level</p></div>', "</div>");
+  V.store = () => {
+    const list = chars();
+    return subHd("bubble", xBtn) + '<div class="xp-body xp-scroll"><div class="xp-sg">'.concat(list.map((c) => '<button type="button" class="xp-sc" data-buy="'.concat(esc(c.avatar), '"><span style="background-image:url(\'').concat(charAvatar(c.avatar), "')\"></span><b>").concat(esc(c.name), "</b><em>").concat(sub(c.avatar) ? "订阅中" : "US$0.00 / Month", "</em></button>")).join("") || '<div class="xp-none2"><p>酒馆里还没有角色卡</p></div>', "</div></div>");
+  };
+  V.buy = (s) => {
+    const c = charOf(s.id) || {};
+    const d = cdata(c);
+    const k = sub(s.id);
+    const txt = String(d.creator_notes || d.description || c.description || "").replace(/<[^>]+>/g, "").replace(/\{\{char\}\}/gi, c.name || "").replace(/\{\{user\}\}/gi, "你").trim();
+    const short = txt.length > 110 && !s.more;
+    return subHd("bubble", xBtn) + '<div class="xp-body xp-scroll xp-buyb"><div class="xp-hero" style="background-image:url(\'/characters/'.concat(encodeURIComponent(s.id), "'),url('").concat(charAvatar(s.id), '\')"></div><div class="xp-dk"><h3>').concat(esc(c.name || ""), '</h3><div class="xp-dkl"></div>').concat(txt ? "<p>".concat(nl(short ? txt.slice(0, 110) + "…" : txt), "</p>") : "", '<h4>ARTIST阵容</h4><p class="w">').concat(esc(c.name || ""), '</p><div class="xp-tk"><b>1 Tickets</b><span><strong>US$0.00</strong><em>/ Month</em></span></div><div class="xp-dkl"></div>').concat(txt.length > 110 ? '<button type="button" class="xp-more" data-act="more">'.concat(s.more ? "收起" : "更多", "</button>") : "", '</div></div><button type="button" class="xp-buybtn" data-act="buy">').concat(k ? "进入聊天室" : "购买使用券", "</button>");
+  };
   V.notice = () => {
     S.seenNotice = true;
     save();
-    return nav("Notice") + '<div class="xp-body xp-scroll"><div class="xp-art"><b>1.1.0</b><p>按真实界面重做：FRIENDS / CHATS / MORE 三个页面、好友资料页、聊天室双语翻译（虚线下面是中文）、蓝色和紫色两种主题色。</p></div></div>';
+    return subHd("公告", xBtn, true) + '<div class="xp-body xp-scroll">'.concat([["星泡 1.2.0", "新增 MY bubble、bubble Level、商城详情页、公告页；气泡旁边的 A 按钮可以单独翻译一条消息。"], ["星泡 1.1.0", "按真实界面重做：FRIENDS / CHATS / MORE 三个页面、好友资料页、聊天室双语翻译、蓝色和紫色两种主题色。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
   };
-  V.faq = () => nav("FAQ") + '<div class="xp-body xp-scroll">'.concat([["怎么加好友？", "FRIENDS 里点一个角色，再点底部的「添加bubble好友」。不用花钱。"], ["TA 怎么开始说话？", "在聊天室里，输入框空着点发送，TA 就会给你发消息。你先发了也一样，发完再点一下发送。"], ["双语翻译怎么开？", "默认就开着。外国角色（人设里写了韩国、日本、法国等）会自动用母语发消息，每条下面虚线后面是中文。在聊天室右上角 ⋮ 可以改 TA 的母语。"], ["能换聊天室背景吗？", "聊天室右上角 ⋮ → 聊天室背景。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
-  V.level = () => {
-    const n = S.subs.length;
-    const m = Object.values(S.msgs).reduce((a, l) => a + l.filter((x) => x.r === "u").length, 0);
-    const d = S.subs.reduce((a, k) => Math.max(a, dayN(k)), 0);
-    return nav("bubble Level") + '<div class="xp-body xp-scroll"><div class="xp-lv"><div><b>'.concat(n, "</b><em>好友</em></div><div><b>").concat(m, "</b><em>我发的消息</em></div><div><b>").concat(d, "</b><em>最长天数</em></div></div></div>");
+  V.faq = () => subHd("FAQ") + '<div class="xp-body xp-scroll">'.concat([["怎么加好友？", "FRIENDS 里点一个角色，再点底部的「添加bubble好友」；或者在商城里点「购买使用券」。都不用花钱。"], ["TA 怎么开始说话？", "在聊天室里，输入框空着点发送，TA 就会给你发消息。你先发了也一样，发完再点一下发送。"], ["双语翻译怎么开？", "默认就开着。外国角色会自动用母语发消息，每条下面虚线后面是中文。没有翻译的消息，点气泡旁边的 A 就能翻译。TA 的母语在聊天室右上角 ⋮ 里改。"], ["bubble Level 怎么升？", "按订阅天数：50 天 Lv.2，100 天 Lv.3，200 天 Lv.4，300 天 Lv.5，500 天 Lv.6，1000 天 Lv.7。订阅日期在聊天室 ⋮ 里可以改。"], ["能换聊天室背景吗？", "聊天室右上角 ⋮ → 聊天室背景。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
+  const toHome = () => {
+    while (stack.length > 1) stack.pop();
+    render();
   };
-  ["notice", "faq", "level"].forEach((k) => {
-    A[k] = (el) => el.addEventListener("click", (e) => {
-      if (e.target.closest('[data-act="back"]')) pop();
+  ["mybub", "level", "store", "buy", "notice", "faq"].forEach((v) => {
+    A[v] = (el, s) => el.addEventListener("click", (e) => {
+      const t = e.target;
+      const a = t.closest("[data-act]");
+      const k = a && a.dataset.act;
+      if (k === "back") {
+        pop();
+        return;
+      }
+      if (k === "close") {
+        if (v === "buy") {
+          stack.pop();
+          if (top().v === "store") stack.pop();
+          render();
+        } else pop();
+        return;
+      }
+      if (k === "store") {
+        push("store");
+        return;
+      }
+      if (k === "info") {
+        push("faq");
+        return;
+      }
+      if (k === "more") {
+        s.more = !s.more;
+        render();
+        return;
+      }
+      if (k === "buy") {
+        if (!sub(s.id)) subscribe(s.id);
+        toHome();
+        push("chat", { id: s.id });
+        return;
+      }
+      const b = t.closest("[data-buy]");
+      if (b) {
+        push("buy", { id: b.dataset.buy });
+        return;
+      }
+      const c = t.closest("[data-chat]");
+      if (c) push("chat", { id: c.dataset.chat });
     });
   });
   V.chat = (s) => {
@@ -653,7 +714,7 @@
         prev = null;
       }
       const showTr = m.tr && (m.trVis != null ? m.trVis : !k.trOff);
-      if (m.r === "c") html += '<div class="xp-m them head" data-m="'.concat(i, '"><div class="xp-who">').concat(ring(s.id, 50), '<span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(s.id)), '</b></div><div class="xp-line"><div class="xp-b"><div class="xp-bt">').concat(nl(m.t), "</div>").concat(showTr ? '<div class="xp-btr">'.concat(nl(m.tr), "</div>") : m.trWait ? '<div class="xp-btr wait">翻译中…</div>' : "", "</div><em>").concat(hm(m.ts), "</em></div></div>");
+      if (m.r === "c") html += '<div class="xp-m them head" data-m="'.concat(i, '"><div class="xp-who">').concat(ring(s.id, 50), '<span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(s.id)), '</b></div><div class="xp-line"><div class="xp-b"><div class="xp-bt">').concat(nl(m.t), "</div>").concat(showTr ? '<div class="xp-btr">'.concat(nl(m.tr), "</div>") : m.trWait ? '<div class="xp-btr wait">翻译中…</div>' : "", '</div><span class="xp-side">').concat(!showTr && !m.trWait && (m.tr || !isZh(m.t)) ? '<button type="button" class="xp-ab" data-tr="'.concat(i, '">').concat(I('<circle cx="12" cy="12" r="9.2"/><path d="M8.6 15.6L12 7.6l3.4 8M9.8 13h4.4"/>', 24, 1.2), "</button>") : "", "<em>").concat(hm(m.ts), "</em></span></div></div>");
       else html += '<div class="xp-m me" data-m="'.concat(i, '"><div class="xp-line"><em>').concat(hm(m.ts), '</em><div class="xp-b">').concat(nl(m.t), "</div></div></div>");
       prev = m;
     });
@@ -727,6 +788,25 @@
           save();
           render();
         } else reply(s);
+        return;
+      }
+      const tb = t.closest("[data-tr]");
+      if (tb) {
+        const m = list[+tb.dataset.tr];
+        if (m.tr) {
+          m.trVis = true;
+          save();
+          render();
+        } else {
+          m.trWait = true;
+          render();
+          fillTr([m]).then(() => {
+            m.trWait = false;
+            m.trVis = true;
+            save();
+            render();
+          });
+        }
         return;
       }
       const b = t.closest(".xp-b");
