@@ -59,7 +59,7 @@
       }
     };
   })();
-  const DEF = () => ({ subs: [], msgs: {}, api: { mode: "st", url: "", key: "", model: "", models: [], temp: 0.9, max: 600, ctx: 30 }, bi: true, night: false, fab: { show: true, x: -1, y: -1 }, me: { persona: "" }, seenD: {} });
+  const DEF = () => ({ subs: [], msgs: {}, api: { mode: "st", url: "", key: "", model: "", models: [], temp: 0.9, max: 600, ctx: 30 }, bi: true, night: false, theme: "blue", seenNotice: false, fab: { show: true, x: -1, y: -1 }, me: { persona: "" }, seenD: {} });
   let S = DEF(), saveT = 0;
   const save = () => {
     clearTimeout(saveT);
@@ -268,7 +268,7 @@
     tr: '<path d="M4.5 9.5A7.8 7.8 0 0 1 18 6.2"/><path d="M18.6 3v3.6H15"/><path d="M19.5 14.5A7.8 7.8 0 0 1 6 17.8"/><path d="M5.4 21v-3.6H9"/><path d="M9.5 15l2.5-6.5 2.5 6.5M10.4 13h3.2"/>',
     bubble: '<circle cx="12" cy="12" r="8"/><circle cx="9" cy="9" r="1.6"/>'
   };
-  const heart = '<svg class="xp-heart" viewBox="0 0 24 24" width="22" height="22"><defs><linearGradient id="xpH" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F7A1C4"/><stop offset="1" stop-color="#EC5F9B"/></linearGradient></defs><path d="M12 20.5s-8-5-8-10.6A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 8 2.6C20 15.5 12 20.5 12 20.5z" fill="url(#xpH)"/></svg>';
+  const heart = '<svg class="xp-heart" viewBox="0 0 24 24" width="22" height="22"><defs><linearGradient id="xpH" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--x-h1)"/><stop offset="1" stop-color="var(--x-h2)"/></linearGradient></defs><path d="M12 20.5s-8-5-8-10.6A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 8 2.6C20 15.5 12 20.5 12 20.5z" fill="url(#xpH)"/></svg>';
   let root = null, stack = [], lastS = null, hist = false;
   function ensureRoot() {
     if (root && root.isConnected) return root;
@@ -281,6 +281,7 @@
   function openApp() {
     ensureRoot();
     root.classList.toggle("xp-night", !!S.night);
+    root.classList.toggle("xp-purple", S.theme === "purple");
     root.classList.add("on");
     if (!stack.length) stack = [{ v: "home" }];
     render();
@@ -302,6 +303,12 @@
       }
     }
   }
+  D.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && root && root.classList.contains("on")) {
+      e.stopPropagation();
+      pop();
+    }
+  }, true);
   W.addEventListener("popstate", () => {
     if (!hist || !root || !root.classList.contains("on")) return;
     hist = false;
@@ -377,14 +384,11 @@
   }
   const hm = (ts) => {
     const d = new Date(ts);
-    let h = d.getHours();
-    const ap = h < 12 ? "AM" : "PM";
-    h = h % 12 || 12;
-    return String(h).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + " " + ap;
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
   };
   const dayLabel = (ts) => {
     const d = new Date(ts);
-    return d.getFullYear() + "." + String(d.getMonth() + 1).padStart(2, "0") + "." + String(d.getDate()).padStart(2, "0");
+    return d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + d.getDate() + "日 星期" + "日一二三四五六"[d.getDay()];
   };
   const listTime = (ts) => {
     const d = new Date(ts), n = /* @__PURE__ */ new Date();
@@ -396,6 +400,7 @@
   async function render() {
     ensureRoot();
     root.classList.toggle("xp-night", !!S.night);
+    root.classList.toggle("xp-purple", S.theme === "purple");
     const box = root.querySelector(".xp-app");
     const s = top();
     let html = "";
@@ -416,63 +421,222 @@
     if (A[s.v]) A[s.v](box.firstElementChild, s);
   }
   const V = {}, A = {};
-  V.home = () => {
-    const list = S.subs.slice().sort((a, b) => (b.t || 0) - (a.t || 0));
-    return '<div class="xp-home-hd"><span class="xp-logo">星泡</span><span class="xp-hd-r"><button type="button" class="xp-nb" data-act="add" aria-label="订阅">'.concat(I(IC.plus), '</button><button type="button" class="xp-nb" data-act="set" aria-label="设置">').concat(I(IC.gear), '</button><button type="button" class="xp-nb" data-act="close" aria-label="关闭">').concat(I(IC.x, 22), '</button></span></div>\n      <div class="xp-body xp-scroll">').concat(list.length ? '<div class="xp-sec">我的订阅 <b>'.concat(list.length, "</b></div>") + list.map((k) => {
-      const m = (S.msgs[k.id] || []).slice(-1)[0];
-      return '<button type="button" class="xp-row" data-chat="'.concat(esc(k.id), '">').concat(ring(k.id, 58), '<span class="xp-rm"><span class="xp-rt"><span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(k.id)), '</b></span><span class="xp-rs">').concat(m ? esc(m.r === "u" ? "我：" + m.t : m.t) : "还没有消息", '</span></span><span class="xp-rr"><em>').concat(m ? listTime(m.ts) : "", "</em>").concat(k.unread ? '<i class="xp-dot">'.concat(k.unread, "</i>") : '<i class="xp-dn">D+'.concat(dayN(k), "</i>"), "</span></button>");
-    }).join("") : '<div class="xp-empty"><p>还没有订阅</p><button type="button" class="xp-pill" data-act="add">订阅角色</button></div>', "</div>");
+  const TABI = {
+    friends: ['<circle cx="12" cy="7.6" r="4.1"/><path d="M3.6 20.4c0-3.9 3.8-6.4 8.4-6.4s8.4 2.5 8.4 6.4z"/>', '<circle cx="12" cy="7.6" r="4.1" fill="currentColor"/><path d="M3.6 20.4c0-3.9 3.8-6.4 8.4-6.4s8.4 2.5 8.4 6.4z" fill="currentColor"/><path d="M10.2 17.6h3.6" stroke="#fff" stroke-width="1.6"/>'],
+    chats: ['<path d="M5.2 4.2h13.6a2.6 2.6 0 0 1 2.6 2.6v8.6a2.6 2.6 0 0 1-2.6 2.6H9.6L4.8 21.4V18H5.2a2.6 2.6 0 0 1-2.6-2.6V6.8a2.6 2.6 0 0 1 2.6-2.6z"/>', '<path d="M5.2 4.2h13.6a2.6 2.6 0 0 1 2.6 2.6v8.6a2.6 2.6 0 0 1-2.6 2.6H9.6L4.8 21.4V18H5.2a2.6 2.6 0 0 1-2.6-2.6V6.8a2.6 2.6 0 0 1 2.6-2.6z" fill="currentColor"/><circle cx="9.4" cy="11" r="1.05" fill="#fff" stroke="none"/><circle cx="14.6" cy="11" r="1.05" fill="#fff" stroke="none"/>'],
+    more: ['<circle cx="12" cy="7.2" r="1.5"/><circle cx="12" cy="16.8" r="1.5"/>', '<circle cx="12" cy="7.2" r="1.6" fill="currentColor"/><circle cx="12" cy="16.8" r="1.6" fill="currentColor"/>']
   };
-  A.home = (el) => el.addEventListener("click", (e) => {
-    const t = e.target;
-    const a = t.closest("[data-act]");
-    const av = a && a.dataset.act;
-    if (av === "close") {
-      closeApp();
-      return;
-    }
-    if (av === "add") {
-      push("add");
-      return;
-    }
-    if (av === "set") {
-      push("settings");
-      return;
-    }
-    const c = t.closest("[data-chat]");
-    if (c) push("chat", { id: c.dataset.chat });
-  });
-  V.add = (s) => {
-    const q = (s.q || "").toLowerCase();
-    const list = chars().filter((c) => !q || String(c.name).toLowerCase().includes(q));
-    return nav("订阅") + '<div class="xp-body xp-scroll"><div class="xp-search"><input type="search" placeholder="搜索角色" value="'.concat(esc(s.q || ""), '" data-q="1"></div>').concat(list.map((c) => '<div class="xp-row">'.concat(ring(c.avatar, 50), '<span class="xp-rm"><b>').concat(esc(c.name), '</b><span class="xp-rs">').concat(esc(String(cdata(c).description || c.description || "").slice(0, 40)), "</span></span>").concat(sub(c.avatar) ? '<span class="xp-subd">已订阅</span>' : '<button type="button" class="xp-pill sm" data-sub="'.concat(esc(c.avatar), '">订阅</button>'), "</div>")).join("") || '<div class="xp-empty"><p>酒馆里还没有角色卡</p></div>', "</div>");
+  const IC2 = { store: '<path d="M4 9.5V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9.5"/><path d="M3 9.5L4.6 4h14.8L21 9.5z"/><path d="M8 4v5.5M12 4v5.5M16 4v5.5"/><path d="M3 9.5h18"/><path d="M7 15h3"/>', trash: '<path d="M4.5 6.5h15"/><path d="M9.5 6.5V4.2h5v2.3"/><path d="M6.2 6.5l.9 13.3h9.8l.9-13.3"/><path d="M10 10.5v6M14 10.5v6"/>', hex: '<path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4z"/><circle cx="12" cy="12" r="2.9"/>', up: '<path d="M6 15l6-6 6 6"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5c0-3.8 3.6-6.2 8-6.2s8 2.4 8 6.2z"/>', horn: '<path d="M4 9.5h3.5L17 5v14l-9.5-4.5H4z"/><path d="M7.5 14.5V19h3"/>', faq: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2 1-1.2 1.9v.5"/><circle cx="12" cy="17" r=".8" fill="currentColor" stroke="none"/>', level: '<path d="M7.2 4.5A5 5 0 0 1 16 7a4.5 4.5 0 0 1 2.5 8.2V19a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V9a4.5 4.5 0 0 1 2.7-4.5z"/><path d="M9.5 10v5h4"/>', house: '<path d="M3.8 10.5L12 3.8l8.2 6.7V20H3.8z"/><path d="M10 11.5v5M14 11.5v5M10 14h4"/>' };
+  const myAv = (me) => S.me.avatar || (me.id ? personaAvatar(me.id) : "");
+  const status = (c) => {
+    const d = cdata(c);
+    const t = String(d.creator_notes || c.creatorcomment || "").trim().split(/\n/)[0] || (Array.isArray(d.tags) && d.tags.length ? d.tags.join(" · ") : "");
+    return t.replace(/<[^>]+>/g, "").slice(0, 60);
   };
-  A.add = (el, s) => {
+  const plain = (av, size) => '<span class="xp-av" style="width:'.concat(size, "px;height:").concat(size, "px;background-image:url('").concat(charAvatar(av), "')\"></span>");
+  V.home = async (s) => {
+    const tab = s.tab || (S.subs.length ? "chats" : "friends");
+    s.tab = tab;
+    let head = "", body = "";
+    const qbar = s.qOn ? '<div class="xp-qbar"><input type="search" data-q="1" placeholder="搜索" value="'.concat(esc(s.q || ""), '"><button type="button" data-act="qx">取消</button></div>') : "";
+    if (tab === "friends") {
+      const me = await myPersona();
+      const q = (s.q || "").toLowerCase();
+      const all = chars().filter((c) => !q || String(c.name).toLowerCase().includes(q));
+      const mine = all.filter((c) => sub(c.avatar)), rec = all.filter((c) => !sub(c.avatar));
+      const row = (c) => '<button type="button" class="xp-fr2" data-pf="'.concat(esc(c.avatar), '">').concat(plain(c.avatar, 52), "<b>").concat(esc(sub(c.avatar) ? nameOf(c.avatar) : c.name), "</b><em>").concat(esc(status(c)), "</em></button>");
+      head = '<div class="xp-th"><h1>FRIENDS</h1><span><button type="button" class="xp-nb" data-act="q">'.concat(I(IC.search, 26, 1.5), '</button><button type="button" class="xp-nb" data-act="store">').concat(I(IC2.store, 26, 1.4), "</button></span></div>").concat(qbar);
+      body = '<div class="xp-lab">我的资料</div><button type="button" class="xp-meRow" data-act="mine"><span class="xp-av" style="width:64px;height:64px'.concat(myAv(me) ? ";background-image:url('".concat(myAv(me), "')") : "", '"></span><b>').concat(esc(me.name), '</b></button><div class="xp-hr"></div>\n        ').concat(mine.length ? '<button type="button" class="xp-lab tg" data-fold="f">好友 '.concat(mine.length, '<span class="').concat(s.ff ? "dn" : "", '">').concat(I(IC2.up, 20, 1.4), "</span></button>").concat(s.ff ? "" : mine.map(row).join("")) : "", '\n        <button type="button" class="xp-lab tg" data-fold="r">推荐好友 ').concat(rec.length, '<span class="').concat(s.fr ? "dn" : "", '">').concat(I(IC2.up, 20, 1.4), "</span></button>").concat(s.fr ? "" : rec.map(row).join(""));
+    } else if (tab === "chats") {
+      const list = S.subs.slice().sort((a, b) => (b.t || 0) - (a.t || 0)).filter((k) => !s.q || nameOf(k.id).toLowerCase().includes(s.q.toLowerCase()));
+      head = '<div class="xp-th"><h1>CHATS</h1><span><button type="button" class="xp-nb" data-act="q">'.concat(I(IC.search, 26, 1.5), '</button><button type="button" class="xp-nb').concat(s.del ? " on" : "", '" data-act="del">').concat(I(IC2.trash, 26, 1.4), "</button></span></div>").concat(qbar);
+      body = list.length ? list.map((k) => {
+        const m = (S.msgs[k.id] || []).slice(-1)[0];
+        return '<button type="button" class="xp-cr" data-chat="'.concat(esc(k.id), '">').concat(ring(k.id, 58), '<span class="xp-rm"><span class="xp-rt"><b>').concat(esc(nameOf(k.id)), '</b></span><span class="xp-rs">').concat(m ? esc(m.t) : "", '</span></span><span class="xp-rr">').concat(s.del ? '<i class="xp-delb" data-unsub="'.concat(esc(k.id), '">删除</i>') : "<em>".concat(m ? listTime(m.ts) : "", "</em>").concat(k.unread ? '<i class="xp-dot">'.concat(k.unread, "</i>") : ""), "</span></button>");
+      }).join("") : '<div class="xp-none"><p>请添加bubble好友</p><button type="button" data-act="store">去商城</button></div>';
+    } else {
+      const me = await myPersona();
+      head = '<div class="xp-th"><h1>MORE</h1><span><button type="button" class="xp-nb" data-act="set">'.concat(I(IC2.hex, 28, 1.4), "</button></span></div>");
+      const it = (k, ic, t, dot) => '<button type="button" class="xp-mi" data-mi="'.concat(k, '">').concat(I(ic, 30, 1.3), "<b>").concat(t, "</b>").concat(dot ? '<i class="xp-bd"></i>' : "").concat(I(IC.chev, 22, 1.5), "</button>");
+      body = '<div class="xp-meBig"><span class="xp-av" style="width:172px;height:172px'.concat(myAv(me) ? ";background-image:url('".concat(myAv(me), "')") : "", '"></span><b>').concat(esc(me.name), "</b>").concat(S.me.email ? "<em>".concat(esc(S.me.email), "</em>") : "", '</div><div class="xp-hr"></div>\n        ').concat(it("mine", IC2.user, "My bubble")).concat(it("store", IC2.store, "STORE")).concat(it("notice", IC2.horn, "Notice", !S.seenNotice)).concat(it("faq", IC2.faq, "FAQ")).concat(it("level", IC2.level, "bubble Level")).concat(it("house", IC2.house, "bubble HOUSE"));
+    }
+    const tb = (k) => '<button type="button" class="xp-tb'.concat(k === tab ? " on" : "", '" data-tab="').concat(k, '">').concat(I(TABI[k][k === tab ? 1 : 0], 30, 1.4)).concat(k === "more" && !S.seenNotice ? '<i class="xp-bd"></i>' : "", "</button>");
+    return '<div class="xp-sky"></div>'.concat(head, '<div class="xp-body xp-scroll xp-tabbody">').concat(body, '</div><div class="xp-tabs">').concat(tb("friends")).concat(tb("chats")).concat(tb("more"), "</div>");
+  };
+  A.home = (el, s) => {
+    const q = el.querySelector("[data-q]");
+    if (q) {
+      if (s.qFocus) {
+        q.focus();
+        q.setSelectionRange(q.value.length, q.value.length);
+        s.qFocus = false;
+      }
+      q.addEventListener("input", () => {
+        s.q = q.value;
+        clearTimeout(q._t);
+        q._t = setTimeout(() => {
+          s.qFocus = true;
+          render();
+        }, 300);
+      });
+    }
     el.addEventListener("click", (e) => {
-      if (e.target.closest('[data-act="back"]')) {
-        pop();
+      const t = e.target;
+      const a = t.closest("[data-act]");
+      const av = a && a.dataset.act;
+      const tb = t.closest("[data-tab]");
+      if (tb) {
+        if (tb.dataset.tab !== s.tab) {
+          s.tab = tb.dataset.tab;
+          s.q = "";
+          s.qOn = false;
+          s.del = false;
+          s.y = 0;
+          render();
+        }
         return;
       }
-      const b = e.target.closest("[data-sub]");
-      if (b) {
-        subscribe(b.dataset.sub);
-        toast("已订阅");
+      if (av === "q") {
+        s.qOn = true;
+        s.qFocus = true;
         render();
+        return;
       }
-    });
-    const q = el.querySelector("[data-q]");
-    q.addEventListener("input", () => {
-      s.q = q.value;
-      clearTimeout(q._t);
-      q._t = setTimeout(() => render().then(() => {
-        const n = root.querySelector("[data-q]");
-        if (n) {
-          n.focus();
-          n.setSelectionRange(n.value.length, n.value.length);
-        }
-      }), 250);
+      if (av === "qx") {
+        s.qOn = false;
+        s.q = "";
+        render();
+        return;
+      }
+      if (av === "del") {
+        s.del = !s.del;
+        render();
+        return;
+      }
+      if (av === "store") {
+        s.tab = "friends";
+        s.fr = false;
+        s.y = 0;
+        render();
+        return;
+      }
+      if (av === "set") {
+        push("settings");
+        return;
+      }
+      if (av === "mine") {
+        push("mine");
+        return;
+      }
+      const un = t.closest("[data-unsub]");
+      if (un) {
+        const id = un.dataset.unsub;
+        sheet([{ t: "删除和 " + nameOf(id) + " 的聊天室", red: true, f: () => {
+          S.subs = S.subs.filter((x) => x.id !== id);
+          delete S.msgs[id];
+          save();
+          render();
+        } }]);
+        return;
+      }
+      const fd = t.closest("[data-fold]");
+      if (fd) {
+        const k = fd.dataset.fold === "f" ? "ff" : "fr";
+        s[k] = !s[k];
+        render();
+        return;
+      }
+      const pf = t.closest("[data-pf]");
+      if (pf) {
+        push("profile", { id: pf.dataset.pf });
+        return;
+      }
+      const mi = t.closest("[data-mi]");
+      if (mi) {
+        const k = mi.dataset.mi;
+        if (k === "store") {
+          s.tab = "friends";
+          s.y = 0;
+          render();
+        } else if (k === "house") push("settings");
+        else push(k);
+        return;
+      }
+      const c = t.closest("[data-chat]");
+      if (c) push("chat", { id: c.dataset.chat });
     });
   };
+  V.profile = (s) => {
+    const c = charOf(s.id) || {};
+    const d = cdata(c);
+    const tag = Array.isArray(d.tags) && d.tags.slice(0, 2).join(" · ") || d.creator || "";
+    const k = sub(s.id);
+    return '<div class="xp-pfbg"'.concat(k && k.bg ? " style=\"background-image:url('".concat(k.bg, "')\"") : "", '></div><button type="button" class="xp-pfx" data-act="back">').concat(I(IC.x, 34, 1.3), '</button><div class="xp-pfc">').concat(plain(s.id, 128), '<div class="xp-pfn"><span class="xp-badge">ARTIST</span><b>').concat(esc(k ? nameOf(s.id) : c.name || ""), "</b></div>").concat(tag ? '<span class="xp-pft">'.concat(esc(tag), "</span>") : "", '</div><button type="button" class="xp-pfb" data-act="add">').concat(k ? "进入聊天室" : "添加bubble好友", "</button>");
+  };
+  A.profile = (el, s) => el.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-act]");
+    if (!a) return;
+    if (a.dataset.act === "back") {
+      pop();
+      return;
+    }
+    if (!sub(s.id)) subscribe(s.id);
+    stack.pop();
+    push("chat", { id: s.id });
+  });
+  V.mine = async () => {
+    const me = await myPersona();
+    const ps = await personas();
+    return nav("My bubble") + '<div class="xp-body xp-scroll"><div class="xp-meBig sm"><button type="button" data-act="av"><span class="xp-av" style="width:110px;height:110px'.concat(myAv(me) ? ";background-image:url('".concat(myAv(me), "')") : "", '"></span></button><em>点头像换图片</em></div>\n      <div class="xp-gl">用哪个用户角色</div><div class="xp-card"><div class="xp-fr"><select data-persona="1">').concat(ps.map((p) => '<option value="'.concat(esc(p.id), '"').concat(p.id === me.id ? " selected" : "", ">").concat(esc(p.name), "</option>")).join("") || "<option>".concat(esc(me.name), "</option>"), '</select></div></div>\n      <div class="xp-gl">名字下面那一行</div><div class="xp-card"><div class="xp-fr"><input data-email="1" value="').concat(esc(S.me.email || ""), '" placeholder="空着就不显示"><button type="button" class="xp-clr" data-act="ex">').concat(I(IC.x, 13, 2), "</button></div></div>\n      ").concat(S.me.avatar ? '<div class="xp-card" style="margin-top:18px"><button type="button" class="xp-cell red" data-act="avx"><span>用回用户角色的头像</span></button></div>' : "", "</div>");
+  };
+  A.mine = (el) => {
+    el.querySelector("[data-persona]").addEventListener("change", (e) => {
+      S.me.persona = e.target.value;
+      save();
+      render();
+    });
+    const em = el.querySelector("[data-email]");
+    em.addEventListener("input", () => {
+      S.me.email = em.value;
+      save();
+    });
+    el.addEventListener("click", (e) => {
+      const a = e.target.closest("[data-act]");
+      const k = a && a.dataset.act;
+      if (k === "back") pop();
+      else if (k === "av") pickImage((u) => {
+        S.me.avatar = u;
+        save();
+        render();
+      });
+      else if (k === "avx") {
+        S.me.avatar = "";
+        save();
+        render();
+      } else if (k === "ex") {
+        S.me.email = "";
+        em.value = "";
+        save();
+      }
+    });
+  };
+  V.notice = () => {
+    S.seenNotice = true;
+    save();
+    return nav("Notice") + '<div class="xp-body xp-scroll"><div class="xp-art"><b>1.1.0</b><p>按真实界面重做：FRIENDS / CHATS / MORE 三个页面、好友资料页、聊天室双语翻译（虚线下面是中文）、蓝色和紫色两种主题色。</p></div></div>';
+  };
+  V.faq = () => nav("FAQ") + '<div class="xp-body xp-scroll">'.concat([["怎么加好友？", "FRIENDS 里点一个角色，再点底部的「添加bubble好友」。不用花钱。"], ["TA 怎么开始说话？", "在聊天室里，输入框空着点发送，TA 就会给你发消息。你先发了也一样，发完再点一下发送。"], ["双语翻译怎么开？", "默认就开着。外国角色（人设里写了韩国、日本、法国等）会自动用母语发消息，每条下面虚线后面是中文。在聊天室右上角 ⋮ 可以改 TA 的母语。"], ["能换聊天室背景吗？", "聊天室右上角 ⋮ → 聊天室背景。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
+  V.level = () => {
+    const n = S.subs.length;
+    const m = Object.values(S.msgs).reduce((a, l) => a + l.filter((x) => x.r === "u").length, 0);
+    const d = S.subs.reduce((a, k) => Math.max(a, dayN(k)), 0);
+    return nav("bubble Level") + '<div class="xp-body xp-scroll"><div class="xp-lv"><div><b>'.concat(n, "</b><em>好友</em></div><div><b>").concat(m, "</b><em>我发的消息</em></div><div><b>").concat(d, "</b><em>最长天数</em></div></div></div>");
+  };
+  ["notice", "faq", "level"].forEach((k) => {
+    A[k] = (el) => el.addEventListener("click", (e) => {
+      if (e.target.closest('[data-act="back"]')) pop();
+    });
+  });
   V.chat = (s) => {
     const k = sub(s.id) || subscribe(s.id);
     k.unread = 0;
@@ -488,15 +652,14 @@
         lastDay = dl;
         prev = null;
       }
-      const head = m.r === "c" && !(prev && prev.r === "c" && m.ts - prev.ts < 3 * 6e4);
-      const showTr = m.tr && !k.trOff && !m.trHide;
-      if (m.r === "c") html += '<div class="xp-m them'.concat(head ? " head" : "", '" data-m="').concat(i, '">').concat(head ? '<div class="xp-who">'.concat(ring(s.id, 48), '<span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(s.id)), "</b></div>") : "", '<div class="xp-line"><div class="xp-b"><div class="xp-bt">').concat(nl(m.t), "</div>").concat(showTr ? '<div class="xp-btr">'.concat(nl(m.tr), "</div>") : "", '</div><div class="xp-side">').concat(m.tr || !isZh(m.t) ? '<button type="button" class="xp-trb'.concat(showTr ? " on" : "", '" data-tr="').concat(i, '">').concat(I(IC.tr, 22, 1.5), "</button>") : "", "<em>").concat(hm(m.ts), "</em></div></div></div>");
+      const showTr = m.tr && (m.trVis != null ? m.trVis : !k.trOff);
+      if (m.r === "c") html += '<div class="xp-m them head" data-m="'.concat(i, '"><div class="xp-who">').concat(ring(s.id, 50), '<span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(s.id)), '</b></div><div class="xp-line"><div class="xp-b"><div class="xp-bt">').concat(nl(m.t), "</div>").concat(showTr ? '<div class="xp-btr">'.concat(nl(m.tr), "</div>") : m.trWait ? '<div class="xp-btr wait">翻译中…</div>' : "", "</div><em>").concat(hm(m.ts), "</em></div></div>");
       else html += '<div class="xp-m me" data-m="'.concat(i, '"><div class="xp-line"><em>').concat(hm(m.ts), '</em><div class="xp-b">').concat(nl(m.t), "</div></div></div>");
       prev = m;
     });
-    if (s.typing) html += '<div class="xp-m them'.concat(prev && prev.r === "c" ? "" : " head", '">').concat(prev && prev.r === "c" ? "" : '<div class="xp-who">'.concat(ring(s.id, 48), '<span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(s.id)), "</b></div>"), '<div class="xp-line"><div class="xp-b typing"><i></i><i></i><i></i></div></div></div>');
+    if (s.typing) html += '<div class="xp-m them head"><div class="xp-who">'.concat(ring(s.id, 50), '<span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(s.id)), '</b></div><div class="xp-line"><div class="xp-b typing"><i></i><i></i><i></i></div></div></div>');
     const d = dayN(k);
-    return '<div class="xp-chatbg"'.concat(k.bg ? " style=\"background-image:url('".concat(k.bg, "')\"") : "", '></div>\n      <div class="xp-chd"><div class="xp-chd-r"><button type="button" class="xp-nb" data-act="back">').concat(I(IC.back), '</button><div class="xp-ct">').concat(esc(nameOf(s.id)), '</div><button type="button" class="xp-nb" data-act="find">').concat(I(IC.search), '</button><button type="button" class="xp-nb" data-act="more">').concat(I(IC.dots), "</button></div>\n        ").concat(s.finding ? '<div class="xp-find"><input type="search" placeholder="搜索聊天内容" value="'.concat(esc(s.find || ""), '" data-find="1"><button type="button" data-act="findx">取消</button></div>') : '<div class="xp-dd"><span class="xp-logo sm">星泡</span>'.concat(heart, "<b>+").concat(d, "</b></div>"), '</div>\n      <div class="xp-msgs xp-scroll">').concat(html || '<div class="xp-hello">'.concat(ring(s.id, 76), "<b>").concat(esc(nameOf(s.id)), "</b><p>订阅第 ").concat(d, " 天。点右下角发送，TA 会先给你发消息。</p></div>"), '</div>\n      <div class="xp-in"><div class="xp-field"><textarea rows="1" data-in="1"></textarea><button type="button" class="xp-emo" data-act="emo">').concat(I(IC.smile, 26, 1.5), '</button></div><button type="button" class="xp-send" data-act="send" aria-label="发送">').concat(I(IC.plane, 28, 1.4), "</button></div>");
+    return '<div class="xp-chatbg"'.concat(k.bg ? " style=\"background-image:url('".concat(k.bg, "')\"") : "", '></div>\n      <div class="xp-chd"><div class="xp-chd-r"><button type="button" class="xp-nb" data-act="back">').concat(I(IC.back), '</button><div class="xp-ct">').concat(esc(nameOf(s.id)), '</div><button type="button" class="xp-nb" data-act="find">').concat(I(IC.search), '</button><button type="button" class="xp-nb" data-act="more">').concat(I(IC.dots), "</button></div>\n        ").concat(s.finding ? '<div class="xp-find"><input type="search" placeholder="搜索聊天内容" value="'.concat(esc(s.find || ""), '" data-find="1"><button type="button" data-act="findx">取消</button></div>') : '<div class="xp-dd"><span class="xp-wm">bubble</span>'.concat(heart, "<b>+ ").concat(d, "</b></div>"), '</div>\n      <div class="xp-msgs xp-scroll">').concat(html || '<div class="xp-sys">这是和 '.concat(esc(nameOf(s.id)), " 的 bubble 聊天室。输入框空着点发送，ARTIST 就会给你发消息。</div>"), '</div>\n      <div class="xp-in"><div class="xp-field"><textarea rows="1" data-in="1"></textarea><button type="button" class="xp-emo" data-act="emo">').concat(I(IC.smile, 26, 1.5), '</button></div><button type="button" class="xp-send" data-act="send" aria-label="发送">').concat(I(IC.plane, 28, 1.4), "</button></div>");
   };
   A.chat = (el, s) => {
     const ta = el.querySelector("[data-in]");
@@ -566,22 +729,6 @@
         } else reply(s);
         return;
       }
-      const tb = t.closest("[data-tr]");
-      if (tb) {
-        const m = list[+tb.dataset.tr];
-        if (!m.tr) {
-          tb.classList.add("spin");
-          fillTr([m]).then(() => {
-            m.trHide = false;
-            render();
-          });
-        } else {
-          m.trHide = !m.trHide;
-          save();
-          render();
-        }
-        return;
-      }
       const b = t.closest(".xp-b");
       const mm = b && t.closest("[data-m]");
       if (mm && !b.classList.contains("typing")) {
@@ -603,7 +750,23 @@
           save();
           render();
         } }, copy]);
-        else sheet([copy, { t: "让 TA 重新发", f: () => {
+        else sheet([copy].concat(!isZh(m.t) || m.tr ? [{ t: m.tr && (m.trVis != null ? m.trVis : !k.trOff) ? "收起翻译" : "显示翻译", f: () => {
+          const vis = m.tr && (m.trVis != null ? m.trVis : !k.trOff);
+          if (!m.tr) {
+            m.trWait = true;
+            render();
+            fillTr([m]).then(() => {
+              m.trWait = false;
+              m.trVis = true;
+              save();
+              render();
+            });
+          } else {
+            m.trVis = !vis;
+            save();
+            render();
+          }
+        } }] : [], [{ t: "让 TA 重新发", f: () => {
           let j = list.length;
           while (j > 0 && list[j - 1].r === "c") j--;
           list.splice(j);
@@ -613,7 +776,7 @@
           list.splice(i, 1);
           save();
           render();
-        } }]);
+        } }]));
       }
     });
   };
@@ -642,7 +805,13 @@
         } else sub(id).unread = (sub(id).unread || 0) + 1;
       }
       if (bi) {
-        await fillTr(list.slice(-parts.length));
+        const tail = list.slice(-parts.length).filter((m) => !m.tr && !isZh(m.t));
+        if (tail.length) {
+          tail.forEach((m) => m.trWait = true);
+          if (top() === s) render();
+          await fillTr(tail);
+          tail.forEach((m) => m.trWait = false);
+        }
       }
     } catch (e) {
       toast(e.message || "生成失败");
@@ -786,7 +955,7 @@
     const me = await myPersona();
     const ps = await personas();
     const seg = (k, list, cur) => '<div class="xp-seg">'.concat(list.map((x) => '<button type="button" class="'.concat(String(cur) === String(x[0]) ? "on" : "", '" data-seg="').concat(k, '" data-v="').concat(x[0], '">').concat(x[1], "</button>")).join(""), "</div>");
-    return nav("设置") + '<div class="xp-body xp-scroll">\n      <div class="xp-gl">我</div><div class="xp-card"><div class="xp-fr"><select data-persona="1">'.concat(ps.map((p) => '<option value="'.concat(esc(p.id), '"').concat(p.id === me.id ? " selected" : "", ">").concat(esc(p.name), "</option>")).join("") || "<option>".concat(esc(me.name), "</option>"), '</select></div></div>\n      <div class="xp-gl">回复用哪个 API</div><div class="xp-card pad">').concat(seg("mode", [["st", "酒馆当前的连接"], ["custom", "自定义 API"]], a.mode), "</div>\n      ").concat(a.mode === "custom" ? '<div class="xp-card"><div class="xp-fr"><input data-api="url" value="'.concat(esc(a.url), '" placeholder="地址 https://…/v1" autocapitalize="off"></div><div class="xp-fr"><input data-api="key" type="password" value="').concat(esc(a.key), '" placeholder="密钥 sk-…" autocomplete="off"></div>').concat((a.models || []).length ? '<div class="xp-fr"><select data-api="model"><option value="">选一个模型</option>'.concat(a.models.map((m) => "<option".concat(m === a.model ? " selected" : "", ">").concat(esc(m), "</option>")).join(""), "</select></div>") : "", '<div class="xp-fr"><input data-api="model" value="').concat(esc(a.model), '" placeholder="模型名"><button type="button" class="xp-lk" data-act="pull">拉取模型</button></div></div>') : "", '\n      <div class="xp-gl">回复</div><div class="xp-card pad"><div class="xp-sl"><span>温度</span><input type="range" min="0" max="2" step="0.05" value="').concat(a.temp, '" data-r="temp"><em>').concat(a.temp, '</em></div><div class="xp-sl"><span>最长回复</span><input type="range" min="100" max="4000" step="50" value="').concat(a.max, '" data-r="max"><em>').concat(a.max, '</em></div><div class="xp-sl"><span>带上几条记录</span><input type="range" min="4" max="100" step="2" value="').concat(a.ctx, '" data-r="ctx"><em>').concat(a.ctx, '</em></div></div>\n      <div class="xp-gl">双语翻译</div><div class="xp-card pad">').concat(seg("bi", [[1, "开"], [0, "关"]], S.bi ? 1 : 0), '<p class="xp-tip">外国角色用母语发消息，虚线下面是蓝色中文翻译，点气泡旁的翻译按钮可以收起。</p></div>\n      <div class="xp-gl">外观</div><div class="xp-card pad">').concat(seg("night", [[0, "日间"], [1, "夜间"]], S.night ? 1 : 0), '</div>\n      <div class="xp-gl">入口</div><div class="xp-card pad">').concat(seg("fab", [[1, "显示悬浮按钮"], [0, "只放在魔法棒里"]], S.fab.show ? 1 : 0), "</div></div>");
+    return nav("设置") + '<div class="xp-body xp-scroll">\n      <div class="xp-gl">我</div><div class="xp-card"><div class="xp-fr"><select data-persona="1">'.concat(ps.map((p) => '<option value="'.concat(esc(p.id), '"').concat(p.id === me.id ? " selected" : "", ">").concat(esc(p.name), "</option>")).join("") || "<option>".concat(esc(me.name), "</option>"), '</select></div></div>\n      <div class="xp-gl">回复用哪个 API</div><div class="xp-card pad">').concat(seg("mode", [["st", "酒馆当前的连接"], ["custom", "自定义 API"]], a.mode), "</div>\n      ").concat(a.mode === "custom" ? '<div class="xp-card"><div class="xp-fr"><input data-api="url" value="'.concat(esc(a.url), '" placeholder="地址 https://…/v1" autocapitalize="off"></div><div class="xp-fr"><input data-api="key" type="password" value="').concat(esc(a.key), '" placeholder="密钥 sk-…" autocomplete="off"></div>').concat((a.models || []).length ? '<div class="xp-fr"><select data-api="model"><option value="">选一个模型</option>'.concat(a.models.map((m) => "<option".concat(m === a.model ? " selected" : "", ">").concat(esc(m), "</option>")).join(""), "</select></div>") : "", '<div class="xp-fr"><input data-api="model" value="').concat(esc(a.model), '" placeholder="模型名"><button type="button" class="xp-lk" data-act="pull">拉取模型</button></div></div>') : "", '\n      <div class="xp-gl">回复</div><div class="xp-card pad"><div class="xp-sl"><span>温度</span><input type="range" min="0" max="2" step="0.05" value="').concat(a.temp, '" data-r="temp"><em>').concat(a.temp, '</em></div><div class="xp-sl"><span>最长回复</span><input type="range" min="100" max="4000" step="50" value="').concat(a.max, '" data-r="max"><em>').concat(a.max, '</em></div><div class="xp-sl"><span>带上几条记录</span><input type="range" min="4" max="100" step="2" value="').concat(a.ctx, '" data-r="ctx"><em>').concat(a.ctx, '</em></div></div>\n      <div class="xp-gl">双语翻译</div><div class="xp-card pad">').concat(seg("bi", [[1, "开"], [0, "关"]], S.bi ? 1 : 0), '<p class="xp-tip">外国角色用母语发消息，每条下面虚线后面是中文翻译。点一条消息可以收起这一条的翻译。</p></div>\n      <div class="xp-gl">主题色</div><div class="xp-card pad">').concat(seg("theme", [["blue", "蓝色"], ["purple", "紫色"]], S.theme), '</div>\n      <div class="xp-gl">外观</div><div class="xp-card pad">').concat(seg("night", [[0, "日间"], [1, "夜间"]], S.night ? 1 : 0), '</div>\n      <div class="xp-card" style="margin-top:22px"><button type="button" class="xp-cell red" data-act="quit"><span>退出星泡</span></button></div>\n      <div class="xp-gl">入口</div><div class="xp-card pad">').concat(seg("fab", [[1, "显示悬浮按钮"], [0, "只放在魔法棒里"]], S.fab.show ? 1 : 0), "</div></div>");
   };
   A.settings = (el, s) => {
     const keep = () => {
@@ -824,6 +993,7 @@
         if (k === "mode") S.api.mode = v;
         else if (k === "bi") S.bi = v === "1";
         else if (k === "night") S.night = v === "1";
+        else if (k === "theme") S.theme = v;
         else if (k === "fab") {
           S.fab.show = v === "1";
           fab();
@@ -831,6 +1001,11 @@
         save();
         keep();
         render();
+        return;
+      }
+      if (av === "quit") {
+        stack = [{ v: "home" }];
+        closeApp();
         return;
       }
       if (av === "pull") {
