@@ -71,8 +71,8 @@
 #xp-root .xp-who .xp-ring{align-self:flex-start}
 #xp-root .xp-who b{font-size:14.5px;font-weight:600;margin-left:2px}
 #xp-root .xp-m.them .xp-line{display:flex;align-items:flex-end;gap:8px;padding-left:52px;margin-top:4px}
-#xp-root .xp-m.them .xp-b{max-width:calc(100% - 52px);background:var(--tb,var(--x-them));color:var(--tt,var(--x-them-ink));border-radius:4px 20px 20px 20px;padding:11px 14px;font-size:15.5px;line-height:1.5;word-break:break-word}
-#xp-root .xp-btr{margin:11px -14px 0;padding:11px 14px 0;border-top:1.5px dashed var(--tl,#E6E6E6);color:var(--ttr,var(--x-tr));font-weight:400}
+#xp-root .xp-m.them .xp-b{max-width:calc(100% - 52px);background:var(--tb,var(--x-them));color:var(--tt,var(--x-them-ink));border-radius:calc(4px * var(--bs,1)) calc(20px * var(--bs,1)) calc(20px * var(--bs,1)) calc(20px * var(--bs,1));padding:calc(11px * var(--bs,1)) calc(14px * var(--bs,1));font-size:var(--fs,15.5px);line-height:1.5;word-break:break-word}
+#xp-root .xp-btr{margin:calc(11px * var(--bs,1)) calc(-14px * var(--bs,1)) 0;padding:calc(11px * var(--bs,1)) calc(14px * var(--bs,1)) 0;border-top:1.5px dashed var(--tl,#E6E6E6);color:var(--ttr,var(--x-tr));font-weight:400}
 #xp-root .xp-btr.wait{color:var(--x-time)}
 #xp-root .xp-side{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 #xp-root .xp-ab{width:30px;height:30px;display:flex;align-items:center;justify-content:center;color:#A9A9A9;margin-left:-2px}
@@ -82,7 +82,7 @@
 #xp-root .xp-trb.spin svg{animation:xp-spin 1s linear infinite}
 @keyframes xp-spin{to{transform:rotate(360deg)}}
 #xp-root .xp-m.me .xp-line{display:flex;align-items:flex-end;justify-content:flex-end;gap:8px}
-#xp-root .xp-m.me .xp-b{max-width:74%;background:var(--mb,var(--x-me));color:var(--mt,var(--x-me-ink));border-radius:20px 4px 20px 20px;padding:11px 15px;font-size:15.5px;line-height:1.5;word-break:break-word;white-space:normal}
+#xp-root .xp-m.me .xp-b{max-width:74%;background:var(--mb,var(--x-me));color:var(--mt,var(--x-me-ink));border-radius:calc(20px * var(--bs,1)) calc(4px * var(--bs,1)) calc(20px * var(--bs,1)) calc(20px * var(--bs,1));padding:calc(11px * var(--bs,1)) calc(15px * var(--bs,1));font-size:var(--fs,15.5px);line-height:1.5;word-break:break-word;white-space:normal}
 #xp-root .xp-b.typing{display:flex;gap:5px;padding:16px 18px}
 #xp-root .xp-b.typing i{width:7px;height:7px;border-radius:50%;background:var(--x-time);animation:xp-dot 1.2s infinite}
 #xp-root .xp-b.typing i:nth-child(2){animation-delay:.2s}#xp-root .xp-b.typing i:nth-child(3){animation-delay:.4s}
