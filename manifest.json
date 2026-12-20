@@ -1,0 +1,12 @@
+{
+  "display_name": "星泡",
+  "loading_order": 100,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "chaiyawen978-dev",
+  "version": "1.0.0",
+  "homePage": "https://github.com/chaiyawen978-dev/st-xingpao",
+  "auto_update": true
+}

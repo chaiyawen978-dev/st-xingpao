@@ -1,0 +1,932 @@
+(() => {
+  "use strict";
+  const W = window, D = document;
+  const ctx = () => {
+    try {
+      return W.SillyTavern.getContext();
+    } catch (e) {
+      return {};
+    }
+  };
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const nl = (s) => esc(s).replace(/\n/g, "<br>");
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const DAY = 864e5;
+  const DB = /* @__PURE__ */ (() => {
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      try {
+        const r = indexedDB.open("st-xingpao", 1);
+        r.onupgradeneeded = () => r.result.createObjectStore("kv");
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      } catch (e) {
+        rej(e);
+      }
+    }));
+    return {
+      async get(k) {
+        try {
+          const db = await open();
+          return await new Promise((res, rej) => {
+            const q = db.transaction("kv").objectStore("kv").get(k);
+            q.onsuccess = () => res(q.result);
+            q.onerror = () => rej(q.error);
+          });
+        } catch (e) {
+          try {
+            return JSON.parse(localStorage.getItem("xp:" + k));
+          } catch (x) {
+            return void 0;
+          }
+        }
+      },
+      async set(k, v) {
+        try {
+          const db = await open();
+          await new Promise((res, rej) => {
+            const t = db.transaction("kv", "readwrite");
+            t.objectStore("kv").put(v, k);
+            t.oncomplete = res;
+            t.onerror = () => rej(t.error);
+          });
+        } catch (e) {
+          try {
+            localStorage.setItem("xp:" + k, JSON.stringify(v));
+          } catch (x) {
+          }
+        }
+      }
+    };
+  })();
+  const DEF = () => ({ subs: [], msgs: {}, api: { mode: "st", url: "", key: "", model: "", models: [], temp: 0.9, max: 600, ctx: 30 }, bi: true, night: false, fab: { show: true, x: -1, y: -1 }, me: { persona: "" }, seenD: {} });
+  let S = DEF(), saveT = 0;
+  const save = () => {
+    clearTimeout(saveT);
+    saveT = setTimeout(() => DB.set("state", S), 250);
+  };
+  const chars = () => (ctx().characters || []).filter((c) => c && c.avatar);
+  const charOf = (av) => chars().find((c) => c.avatar === av) || null;
+  const cdata = (c) => c && c.data || {};
+  const charAvatar = (av) => "/thumbnail?type=avatar&file=" + encodeURIComponent(av);
+  const personaAvatar = (id) => "/thumbnail?type=persona&file=" + encodeURIComponent(id);
+  async function powerUser() {
+    const c = ctx();
+    if (c.powerUserSettings) return c.powerUserSettings;
+    try {
+      const m = await import("../../../power-user.js");
+      return m.power_user || {};
+    } catch (e) {
+      return {};
+    }
+  }
+  async function personas() {
+    const pu = await powerUser();
+    const n = pu.personas || {}, d = pu.persona_descriptions || {};
+    return Object.keys(n).map((id) => ({ id, name: n[id], desc: d[id] && d[id].description || "" }));
+  }
+  async function myPersona() {
+    const list = await personas();
+    const p = list.find((x) => x.id === S.me.persona);
+    if (p) return p;
+    const pu = await powerUser();
+    const q = list.find((x) => x.id === pu.user_avatar);
+    if (q) return q;
+    return { id: "", name: ctx().name1 || "我", desc: pu.persona_description || "" };
+  }
+  async function worldNames() {
+    try {
+      const m = await import("../../../world-info.js");
+      if (Array.isArray(m.world_names)) return m.world_names.slice();
+    } catch (e) {
+    }
+    try {
+      const c = ctx();
+      const r = await fetch("/api/settings/get", { method: "POST", headers: c.getRequestHeaders ? c.getRequestHeaders() : { "Content-Type": "application/json" }, body: "{}" });
+      return (await r.json()).world_names || [];
+    } catch (e) {
+      return [];
+    }
+  }
+  async function loadBook(name) {
+    if (!name) return null;
+    const c = ctx();
+    try {
+      if (c.loadWorldInfo) return await c.loadWorldInfo(name);
+    } catch (e) {
+    }
+    try {
+      const m = await import("../../../world-info.js");
+      return await m.loadWorldInfo(name);
+    } catch (e) {
+      return null;
+    }
+  }
+  const boundBook = (c) => cdata(c).extensions && cdata(c).extensions.world || c && c.world || "";
+  const entryList = (b) => b && b.entries ? Object.values(b.entries).sort((a, x) => (a.order || 0) - (x.order || 0) || a.uid - x.uid) : [];
+  const entryName = (e) => e.comment && e.comment.trim() || Array.isArray(e.key) && e.key.filter(Boolean).join("、") || "条目 " + e.uid;
+  const sub = (av) => S.subs.find((x) => x.id === av) || null;
+  const nameOf = (av) => {
+    const k = sub(av);
+    const c = charOf(av);
+    return k && k.remark || c && c.name || "已删除的角色";
+  };
+  const dayN = (k) => Math.max(1, Math.floor((Date.now() - (k.since || Date.now())) / DAY) + 1);
+  const LANGS = ["中文", "English", "日本語", "한국어", "Français", "Deutsch", "Español", "Русский", "Italiano", "Português"];
+  const LANG_ZH = { English: "英语", "日本語": "日语", "한국어": "韩语", "Français": "法语", Deutsch: "德语", "Español": "西班牙语", "Русский": "俄语", Italiano: "意大利语", "Português": "葡萄牙语" };
+  const langName = (l) => LANG_ZH[l] || l;
+  function guessLang(c) {
+    const t = [c && c.name, cdata(c).description, cdata(c).personality, cdata(c).scenario, c && c.description].join(" ");
+    const R = [[/韩国|韓国|首尔|Korean|한국/i, "한국어"], [/法国|法籍|巴黎|French|Français/i, "Français"], [/日本|日籍|东京|東京|Japanese/i, "日本語"], [/德国|柏林|German|Deutsch/i, "Deutsch"], [/西班牙|Spanish|Español/i, "Español"], [/俄罗斯|莫斯科|Russian/i, "Русский"], [/意大利|Italian/i, "Italiano"], [/葡萄牙|巴西|Portuguese/i, "Português"], [/英国|美国|伦敦|纽约|English|American|British/i, "English"]];
+    for (const [re, l] of R) if (re.test(t)) return l;
+    return "中文";
+  }
+  function subscribe(av) {
+    if (sub(av)) return sub(av);
+    const c = charOf(av);
+    const k = { id: av, remark: "", call: "", bg: "", since: Date.now(), wb: { book: boundBook(c), uids: null }, lang: guessLang(c), zhOnly: false, unread: 0, t: Date.now(), trOff: false };
+    S.subs.unshift(k);
+    S.msgs[av] = S.msgs[av] || [];
+    save();
+    return k;
+  }
+  const isZh = (s) => {
+    const t = String(s || "").replace(/[\s\d\p{P}\p{S}]/gu, "");
+    if (!t) return true;
+    return (t.match(/[\u4e00-\u9fff]/g) || []).length / t.length > 0.5;
+  };
+  const biOn = (av) => {
+    const k = sub(av) || {};
+    return S.bi && (k.lang || "中文") !== "中文" && !k.zhOnly;
+  };
+  async function gen(system, messages) {
+    const a = S.api;
+    if (a.mode === "custom") {
+      if (!a.url) throw new Error("还没填 API 地址，去 设置 里填");
+      const base = a.url.replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+      const r = await fetch(base + "/chat/completions", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, a.key ? { Authorization: "Bearer " + a.key } : {}), body: JSON.stringify({ model: a.model, temperature: Number(a.temp), max_tokens: Number(a.max), messages: [{ role: "system", content: system }].concat(messages) }) });
+      if (!r.ok) throw new Error("API 返回 " + r.status);
+      const j = await r.json();
+      return j.choices && j.choices[0] && (j.choices[0].message ? j.choices[0].message.content : j.choices[0].text) || "";
+    }
+    const c = ctx();
+    if (!c.generateRaw) throw new Error("这个酒馆不支持后台生成，去 设置 里填自定义 API");
+    try {
+      const t = await c.generateRaw({ systemPrompt: system, prompt: messages, responseLength: Number(a.max) });
+      if (typeof t === "string") return t;
+    } catch (e) {
+    }
+    const flat = messages.map((m) => (m.role === "user" ? "【粉丝】" : "【你】") + m.content).join("\n") + "\n【你】";
+    return await c.generateRaw(flat, "", false, false, system, Number(a.max));
+  }
+  async function systemFor(av) {
+    const c = charOf(av) || {};
+    const d = cdata(c);
+    const me = await myPersona();
+    const k = sub(av) || {};
+    const call = k.call || me.name;
+    const parts = ["你是「".concat(c.name || "", "」。你在一款私信 App 里给订阅你的人发消息，对方在你这里的称呼是「").concat(call, "」。今天是你们订阅的第 ").concat(dayN(k), " 天。")];
+    const desc = d.description || c.description, pers = d.personality || c.personality, scen = d.scenario || c.scenario;
+    if (desc) parts.push("【你的人设】\n" + desc);
+    if (pers) parts.push("【性格】\n" + pers);
+    if (scen) parts.push("【背景】\n" + scen);
+    if (me.desc) parts.push("【".concat(me.name, " 的人设】\n") + me.desc);
+    const wb = k.wb || {};
+    if (wb.book) {
+      const b = await loadBook(wb.book);
+      const es = entryList(b).filter((e) => !e.disable && (wb.uids == null ? e.constant : wb.uids.includes(e.uid)));
+      if (es.length) parts.push("【世界书】\n" + es.map((e) => e.content).join("\n\n"));
+    }
+    const l = k.lang || "中文";
+    if (l !== "中文" && !k.zhOnly) parts.push(S.bi ? "【语言｜最高优先级】你的母语是".concat(langName(l), "：每条消息用").concat(langName(l), "写，并在同一行末尾加「|||」再写这一条的简体中文翻译（格式：原文|||中文翻译）。") : "【语言】你的母语是".concat(langName(l), "，消息用").concat(langName(l), "写。"));
+    parts.push("【规则】像真人在手机上发私信：口语、简短、自然，会叫对方「".concat(call, "」。可以连着发几条，每条单独一行。不要旁白、动作描写、心理描写，不要加引号和名字前缀，只输出消息本身。"));
+    return parts.join("\n\n").replace(/\{\{char\}\}/gi, c.name || "").replace(/\{\{user\}\}/gi, call);
+  }
+  function historyFor(av) {
+    const list = (S.msgs[av] || []).slice(-Number(S.api.ctx || 30));
+    const out = [];
+    list.forEach((m) => {
+      const role = m.r === "u" ? "user" : "assistant";
+      const last = out[out.length - 1];
+      if (last && last.role === role) last.content += "\n" + m.t;
+      else out.push({ role, content: m.t });
+    });
+    if (!out.length || out[out.length - 1].role !== "user") out.push({ role: "user", content: out.length ? "（对方还没回，你可以接着发）" : "（今天还没聊过，你先发消息）" });
+    return out;
+  }
+  function splitReply(t, name, bi) {
+    const out = [];
+    String(t || "").replace(/<think>[\s\S]*?<\/think>/gi, "").split(/\n+/).forEach((raw) => {
+      let line = raw.trim().replace(new RegExp("^(【你】|" + (name || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*[:：])"), "").replace(/^["“”]|["“”]$/g, "").trim();
+      if (!line) return;
+      const pv = out[out.length - 1];
+      const tm = line.match(/^(?:翻译|中文|译)[:：]\s*(.+)$/);
+      if (bi && tm && pv && !pv.tr) {
+        pv.tr = tm[1].trim();
+        return;
+      }
+      const i = line.indexOf("|||");
+      let o = line, tr = "";
+      if (i >= 0) {
+        o = line.slice(0, i).trim();
+        tr = line.slice(i + 3).trim();
+      }
+      if (!bi) tr = "";
+      if (bi && !tr && isZh(o) && pv && !pv.tr && !isZh(pv.t)) {
+        pv.tr = o;
+        return;
+      }
+      if (o) out.push({ t: o, tr });
+    });
+    return out.slice(0, 8);
+  }
+  async function fillTr(list) {
+    const miss = list.filter((m) => m.r === "c" && !m.tr && !isZh(m.t));
+    if (!miss.length) return;
+    try {
+      const t = await gen("你是翻译。把每一条外语逐条翻成自然的简体中文，条数和顺序不变，每条一行，不要编号，不要解释。", [{ role: "user", content: miss.map((m) => m.t.replace(/\n+/g, " / ")).join("\n") }]);
+      const rows = String(t || "").replace(/<think>[\s\S]*?<\/think>/gi, "").split(/\n+/).map((x) => x.trim().replace(/^\d+[.、)]\s*/, "")).filter(Boolean);
+      miss.forEach((m, i) => {
+        if (rows[i]) m.tr = rows[i];
+      });
+      save();
+    } catch (e) {
+    }
+  }
+  const I = (p, w, sw) => '<svg viewBox="0 0 24 24" width="'.concat(w || 24, '" height="').concat(w || 24, '" fill="none" stroke="currentColor" stroke-width="').concat(sw || 1.7, '" stroke-linecap="round" stroke-linejoin="round">').concat(p, "</svg>");
+  const IC = {
+    back: '<path d="M15 4.5L7.5 12 15 19.5"/>',
+    search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/>',
+    dots: '<circle cx="12" cy="5.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="18.5" r="1.1" fill="currentColor" stroke="none"/>',
+    smile: '<circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r=".9" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r=".9" fill="currentColor" stroke="none"/><path d="M8 14c1 1.6 2.4 2.4 4 2.4s3-.8 4-2.4"/>',
+    plane: '<path d="M21 3.5L2.8 10.6l7 3 3 7z"/><path d="M21 3.5L9.8 13.6"/>',
+    x: '<path d="M5 5l14 14M19 5L5 19"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    chev: '<path d="M9 5l7 7-7 7"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    tr: '<path d="M4.5 9.5A7.8 7.8 0 0 1 18 6.2"/><path d="M18.6 3v3.6H15"/><path d="M19.5 14.5A7.8 7.8 0 0 1 6 17.8"/><path d="M5.4 21v-3.6H9"/><path d="M9.5 15l2.5-6.5 2.5 6.5M10.4 13h3.2"/>',
+    bubble: '<circle cx="12" cy="12" r="8"/><circle cx="9" cy="9" r="1.6"/>'
+  };
+  const heart = '<svg class="xp-heart" viewBox="0 0 24 24" width="22" height="22"><defs><linearGradient id="xpH" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F7A1C4"/><stop offset="1" stop-color="#EC5F9B"/></linearGradient></defs><path d="M12 20.5s-8-5-8-10.6A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 8 2.6C20 15.5 12 20.5 12 20.5z" fill="url(#xpH)"/></svg>';
+  let root = null, stack = [], lastS = null, hist = false;
+  function ensureRoot() {
+    if (root && root.isConnected) return root;
+    root = D.createElement("div");
+    root.id = "xp-root";
+    root.innerHTML = '<div class="xp-app"></div>';
+    D.body.appendChild(root);
+    return root;
+  }
+  function openApp() {
+    ensureRoot();
+    root.classList.toggle("xp-night", !!S.night);
+    root.classList.add("on");
+    if (!stack.length) stack = [{ v: "home" }];
+    render();
+    if (!hist) {
+      try {
+        history.pushState({ xp: 1 }, "");
+        hist = true;
+      } catch (e) {
+      }
+    }
+  }
+  function closeApp() {
+    if (root) root.classList.remove("on");
+    if (hist) {
+      hist = false;
+      try {
+        if (history.state && history.state.xp) history.back();
+      } catch (e) {
+      }
+    }
+  }
+  W.addEventListener("popstate", () => {
+    if (!hist || !root || !root.classList.contains("on")) return;
+    hist = false;
+    const sh = root.querySelector(".xp-sheet");
+    if (sh) sh.remove();
+    else if (stack.length > 1) {
+      stack.pop();
+      render();
+    } else {
+      root.classList.remove("on");
+      return;
+    }
+    try {
+      history.pushState({ xp: 1 }, "");
+      hist = true;
+    } catch (e) {
+    }
+  });
+  const push = (v, p) => {
+    stack.push(Object.assign({ v }, p || {}));
+    render();
+  };
+  const pop = () => {
+    if (stack.length > 1) {
+      stack.pop();
+      render();
+    } else closeApp();
+  };
+  const top = () => stack[stack.length - 1];
+  function toast(t) {
+    const n = D.createElement("div");
+    n.className = "xp-toast";
+    n.textContent = t;
+    root.appendChild(n);
+    setTimeout(() => n.remove(), 1800);
+  }
+  function sheet(items) {
+    const n = D.createElement("div");
+    n.className = "xp-sheet";
+    n.innerHTML = '<div class="xp-sheet-c">'.concat(items.map((x, i) => '<button type="button" data-i="'.concat(i, '" class="').concat(x.red ? "red" : "", '">').concat(esc(x.t), "</button>")).join(""), '<button type="button" class="cancel" data-i="-1">取消</button></div>');
+    root.appendChild(n);
+    n.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-i]");
+      if (e.target === n || b) {
+        n.remove();
+        if (b && +b.dataset.i >= 0) items[+b.dataset.i].f();
+      }
+    });
+  }
+  function pickImage(cb) {
+    const inp = D.createElement("input");
+    inp.type = "file";
+    inp.accept = "image/*";
+    inp.onchange = () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        const im = new Image();
+        im.onload = () => {
+          const k = Math.min(1, 1280 / Math.max(im.width, im.height));
+          const cv = D.createElement("canvas");
+          cv.width = Math.round(im.width * k);
+          cv.height = Math.round(im.height * k);
+          cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+          cb(cv.toDataURL("image/jpeg", 0.86));
+        };
+        im.src = rd.result;
+      };
+      rd.readAsDataURL(f);
+    };
+    inp.click();
+  }
+  const hm = (ts) => {
+    const d = new Date(ts);
+    let h = d.getHours();
+    const ap = h < 12 ? "AM" : "PM";
+    h = h % 12 || 12;
+    return String(h).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + " " + ap;
+  };
+  const dayLabel = (ts) => {
+    const d = new Date(ts);
+    return d.getFullYear() + "." + String(d.getMonth() + 1).padStart(2, "0") + "." + String(d.getDate()).padStart(2, "0");
+  };
+  const listTime = (ts) => {
+    const d = new Date(ts), n = /* @__PURE__ */ new Date();
+    if (d.toDateString() === n.toDateString()) return hm(ts);
+    return d.getMonth() + 1 + "." + d.getDate();
+  };
+  const ring = (av, size) => '<span class="xp-ring" style="width:'.concat(size, "px;height:").concat(size, 'px"><i style="background-image:url(\'').concat(charAvatar(av), "')\"></i></span>");
+  const nav = (title, right) => '<div class="xp-nav"><button type="button" class="xp-nb" data-act="back">'.concat(I(IC.back), '</button><div class="xp-nt">').concat(title, "</div>").concat(right || '<span class="xp-nb"></span>', "</div>");
+  async function render() {
+    ensureRoot();
+    root.classList.toggle("xp-night", !!S.night);
+    const box = root.querySelector(".xp-app");
+    const s = top();
+    let html = "";
+    try {
+      html = await (V[s.v] || V.home)(s);
+    } catch (e) {
+      html = nav("出错了") + '<div class="xp-body"><div class="xp-empty">'.concat(esc(e.message || e), "</div></div>");
+    }
+    if (top() !== s) return;
+    const isNav = s !== lastS;
+    lastS = s;
+    const old = box.querySelector(".xp-scroll");
+    if (!isNav && old && s.v !== "chat") s.y = old.scrollTop;
+    box.innerHTML = '<div class="xp-scr xp-v-'.concat(s.v).concat(isNav ? " xp-anim" : "", '">').concat(html, "</div>");
+    const sc = box.querySelector(".xp-scroll");
+    if (sc && s.v === "chat") sc.scrollTop = sc.scrollHeight;
+    else if (sc && s.y) sc.scrollTop = s.y;
+    if (A[s.v]) A[s.v](box.firstElementChild, s);
+  }
+  const V = {}, A = {};
+  V.home = () => {
+    const list = S.subs.slice().sort((a, b) => (b.t || 0) - (a.t || 0));
+    return '<div class="xp-home-hd"><span class="xp-logo">星泡</span><span class="xp-hd-r"><button type="button" class="xp-nb" data-act="add" aria-label="订阅">'.concat(I(IC.plus), '</button><button type="button" class="xp-nb" data-act="set" aria-label="设置">').concat(I(IC.gear), '</button><button type="button" class="xp-nb" data-act="close" aria-label="关闭">').concat(I(IC.x, 22), '</button></span></div>\n      <div class="xp-body xp-scroll">').concat(list.length ? '<div class="xp-sec">我的订阅 <b>'.concat(list.length, "</b></div>") + list.map((k) => {
+      const m = (S.msgs[k.id] || []).slice(-1)[0];
+      return '<button type="button" class="xp-row" data-chat="'.concat(esc(k.id), '">').concat(ring(k.id, 58), '<span class="xp-rm"><span class="xp-rt"><span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(k.id)), '</b></span><span class="xp-rs">').concat(m ? esc(m.r === "u" ? "我：" + m.t : m.t) : "还没有消息", '</span></span><span class="xp-rr"><em>').concat(m ? listTime(m.ts) : "", "</em>").concat(k.unread ? '<i class="xp-dot">'.concat(k.unread, "</i>") : '<i class="xp-dn">D+'.concat(dayN(k), "</i>"), "</span></button>");
+    }).join("") : '<div class="xp-empty"><p>还没有订阅</p><button type="button" class="xp-pill" data-act="add">订阅角色</button></div>', "</div>");
+  };
+  A.home = (el) => el.addEventListener("click", (e) => {
+    const t = e.target;
+    const a = t.closest("[data-act]");
+    const av = a && a.dataset.act;
+    if (av === "close") {
+      closeApp();
+      return;
+    }
+    if (av === "add") {
+      push("add");
+      return;
+    }
+    if (av === "set") {
+      push("settings");
+      return;
+    }
+    const c = t.closest("[data-chat]");
+    if (c) push("chat", { id: c.dataset.chat });
+  });
+  V.add = (s) => {
+    const q = (s.q || "").toLowerCase();
+    const list = chars().filter((c) => !q || String(c.name).toLowerCase().includes(q));
+    return nav("订阅") + '<div class="xp-body xp-scroll"><div class="xp-search"><input type="search" placeholder="搜索角色" value="'.concat(esc(s.q || ""), '" data-q="1"></div>').concat(list.map((c) => '<div class="xp-row">'.concat(ring(c.avatar, 50), '<span class="xp-rm"><b>').concat(esc(c.name), '</b><span class="xp-rs">').concat(esc(String(cdata(c).description || c.description || "").slice(0, 40)), "</span></span>").concat(sub(c.avatar) ? '<span class="xp-subd">已订阅</span>' : '<button type="button" class="xp-pill sm" data-sub="'.concat(esc(c.avatar), '">订阅</button>'), "</div>")).join("") || '<div class="xp-empty"><p>酒馆里还没有角色卡</p></div>', "</div>");
+  };
+  A.add = (el, s) => {
+    el.addEventListener("click", (e) => {
+      if (e.target.closest('[data-act="back"]')) {
+        pop();
+        return;
+      }
+      const b = e.target.closest("[data-sub]");
+      if (b) {
+        subscribe(b.dataset.sub);
+        toast("已订阅");
+        render();
+      }
+    });
+    const q = el.querySelector("[data-q]");
+    q.addEventListener("input", () => {
+      s.q = q.value;
+      clearTimeout(q._t);
+      q._t = setTimeout(() => render().then(() => {
+        const n = root.querySelector("[data-q]");
+        if (n) {
+          n.focus();
+          n.setSelectionRange(n.value.length, n.value.length);
+        }
+      }), 250);
+    });
+  };
+  V.chat = (s) => {
+    const k = sub(s.id) || subscribe(s.id);
+    k.unread = 0;
+    save();
+    const list = S.msgs[s.id] || [];
+    const q = (s.find || "").trim();
+    let html = "", lastDay = "", prev = null;
+    list.forEach((m, i) => {
+      if (q && !(m.t + " " + (m.tr || "")).includes(q)) return;
+      const dl = dayLabel(m.ts);
+      if (dl !== lastDay) {
+        html += '<div class="xp-day"><span>'.concat(dl, "</span></div>");
+        lastDay = dl;
+        prev = null;
+      }
+      const head = m.r === "c" && !(prev && prev.r === "c" && m.ts - prev.ts < 3 * 6e4);
+      const showTr = m.tr && !k.trOff && !m.trHide;
+      if (m.r === "c") html += '<div class="xp-m them'.concat(head ? " head" : "", '" data-m="').concat(i, '">').concat(head ? '<div class="xp-who">'.concat(ring(s.id, 48), '<span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(s.id)), "</b></div>") : "", '<div class="xp-line"><div class="xp-b"><div class="xp-bt">').concat(nl(m.t), "</div>").concat(showTr ? '<div class="xp-btr">'.concat(nl(m.tr), "</div>") : "", '</div><div class="xp-side">').concat(m.tr || !isZh(m.t) ? '<button type="button" class="xp-trb'.concat(showTr ? " on" : "", '" data-tr="').concat(i, '">').concat(I(IC.tr, 22, 1.5), "</button>") : "", "<em>").concat(hm(m.ts), "</em></div></div></div>");
+      else html += '<div class="xp-m me" data-m="'.concat(i, '"><div class="xp-line"><em>').concat(hm(m.ts), '</em><div class="xp-b">').concat(nl(m.t), "</div></div></div>");
+      prev = m;
+    });
+    if (s.typing) html += '<div class="xp-m them'.concat(prev && prev.r === "c" ? "" : " head", '">').concat(prev && prev.r === "c" ? "" : '<div class="xp-who">'.concat(ring(s.id, 48), '<span class="xp-badge">ARTIST</span><b>').concat(esc(nameOf(s.id)), "</b></div>"), '<div class="xp-line"><div class="xp-b typing"><i></i><i></i><i></i></div></div></div>');
+    const d = dayN(k);
+    return '<div class="xp-chatbg"'.concat(k.bg ? " style=\"background-image:url('".concat(k.bg, "')\"") : "", '></div>\n      <div class="xp-chd"><div class="xp-chd-r"><button type="button" class="xp-nb" data-act="back">').concat(I(IC.back), '</button><div class="xp-ct">').concat(esc(nameOf(s.id)), '</div><button type="button" class="xp-nb" data-act="find">').concat(I(IC.search), '</button><button type="button" class="xp-nb" data-act="more">').concat(I(IC.dots), "</button></div>\n        ").concat(s.finding ? '<div class="xp-find"><input type="search" placeholder="搜索聊天内容" value="'.concat(esc(s.find || ""), '" data-find="1"><button type="button" data-act="findx">取消</button></div>') : '<div class="xp-dd"><span class="xp-logo sm">星泡</span>'.concat(heart, "<b>+").concat(d, "</b></div>"), '</div>\n      <div class="xp-msgs xp-scroll">').concat(html || '<div class="xp-hello">'.concat(ring(s.id, 76), "<b>").concat(esc(nameOf(s.id)), "</b><p>订阅第 ").concat(d, " 天。点右下角发送，TA 会先给你发消息。</p></div>"), '</div>\n      <div class="xp-in"><div class="xp-field"><textarea rows="1" data-in="1"></textarea><button type="button" class="xp-emo" data-act="emo">').concat(I(IC.smile, 26, 1.5), '</button></div><button type="button" class="xp-send" data-act="send" aria-label="发送">').concat(I(IC.plane, 28, 1.4), "</button></div>");
+  };
+  A.chat = (el, s) => {
+    const ta = el.querySelector("[data-in]");
+    const fit = () => {
+      ta.style.height = "auto";
+      ta.style.height = Math.min(110, ta.scrollHeight) + "px";
+      el.querySelector(".xp-send").classList.toggle("has", !!ta.value.trim());
+    };
+    if (s.draft) ta.value = s.draft;
+    ta.addEventListener("input", () => {
+      s.draft = ta.value;
+      fit();
+    });
+    fit();
+    const fd = el.querySelector("[data-find]");
+    if (fd) {
+      fd.focus();
+      fd.addEventListener("input", () => {
+        s.find = fd.value;
+        clearTimeout(fd._t);
+        fd._t = setTimeout(() => render(), 250);
+      });
+    }
+    el.addEventListener("click", (e) => {
+      const t = e.target;
+      const a = t.closest("[data-act]");
+      const av = a && a.dataset.act;
+      const k = sub(s.id);
+      const list = S.msgs[s.id] = S.msgs[s.id] || [];
+      if (av === "back") {
+        pop();
+        return;
+      }
+      if (av === "find") {
+        s.finding = true;
+        render();
+        return;
+      }
+      if (av === "findx") {
+        s.finding = false;
+        s.find = "";
+        render();
+        return;
+      }
+      if (av === "more") {
+        push("room", { id: s.id });
+        return;
+      }
+      if (av === "emo") {
+        const em = ["♡", "♥", "~", "!!", "ㅎㅎ", "ㅠㅠ", "^^"];
+        sheet(em.map((x) => ({ t: x, f: () => {
+          ta.value += x;
+          s.draft = ta.value;
+          fit();
+          ta.focus();
+        } })));
+        return;
+      }
+      if (av === "send") {
+        const v = ta.value.trim();
+        if (v) {
+          list.push({ r: "u", t: v, ts: Date.now() });
+          k.t = Date.now();
+          s.draft = "";
+          save();
+          render();
+        } else reply(s);
+        return;
+      }
+      const tb = t.closest("[data-tr]");
+      if (tb) {
+        const m = list[+tb.dataset.tr];
+        if (!m.tr) {
+          tb.classList.add("spin");
+          fillTr([m]).then(() => {
+            m.trHide = false;
+            render();
+          });
+        } else {
+          m.trHide = !m.trHide;
+          save();
+          render();
+        }
+        return;
+      }
+      const b = t.closest(".xp-b");
+      const mm = b && t.closest("[data-m]");
+      if (mm && !b.classList.contains("typing")) {
+        const i = +mm.dataset.m, m = list[i];
+        const copy = { t: "复制", f: () => {
+          try {
+            navigator.clipboard.writeText(m.t);
+            toast("已复制");
+          } catch (x) {
+          }
+        } };
+        if (m.r === "u") sheet([{ t: "撤回", red: true, f: () => {
+          list.splice(i, 1);
+          save();
+          render();
+        } }, { t: "编辑后重发", f: () => {
+          list.splice(i, 1);
+          s.draft = m.t;
+          save();
+          render();
+        } }, copy]);
+        else sheet([copy, { t: "让 TA 重新发", f: () => {
+          let j = list.length;
+          while (j > 0 && list[j - 1].r === "c") j--;
+          list.splice(j);
+          save();
+          reply(s);
+        } }, { t: "删除", red: true, f: () => {
+          list.splice(i, 1);
+          save();
+          render();
+        } }]);
+      }
+    });
+  };
+  let busy = false;
+  async function reply(s) {
+    if (busy) return;
+    busy = true;
+    const id = s.id;
+    s.typing = true;
+    render();
+    try {
+      const c = charOf(id);
+      const bi = biOn(id);
+      const text = await gen(await systemFor(id), historyFor(id));
+      const parts = splitReply(text, c && c.name, bi);
+      const list = S.msgs[id] = S.msgs[id] || [];
+      if (!parts.length) toast("TA 没有发消息");
+      for (let i = 0; i < parts.length; i++) {
+        list.push({ r: "c", t: parts[i].t, tr: parts[i].tr || "", ts: Date.now() });
+        sub(id).t = Date.now();
+        save();
+        if (top() === s) {
+          s.typing = i < parts.length - 1;
+          await render();
+          await sleep(550);
+        } else sub(id).unread = (sub(id).unread || 0) + 1;
+      }
+      if (bi) {
+        await fillTr(list.slice(-parts.length));
+      }
+    } catch (e) {
+      toast(e.message || "生成失败");
+    }
+    s.typing = false;
+    busy = false;
+    save();
+    if (top() === s) render();
+  }
+  V.room = async (s) => {
+    const k = sub(s.id);
+    const c = charOf(s.id) || {};
+    const names = await worldNames();
+    const wb = k.wb || (k.wb = { book: boundBook(c), uids: null });
+    const book = wb.book ? await loadBook(wb.book) : null;
+    const es = entryList(book);
+    const me = await myPersona();
+    const sinceV = new Date(k.since);
+    const sv = sinceV.getFullYear() + "-" + String(sinceV.getMonth() + 1).padStart(2, "0") + "-" + String(sinceV.getDate()).padStart(2, "0");
+    const field = (key, val, ph) => '<div class="xp-fr"><input data-k="'.concat(key, '" value="').concat(esc(val), '" placeholder="').concat(esc(ph), '"><button type="button" class="xp-clr" data-clr="').concat(key, '">').concat(I(IC.x, 13, 2), "</button></div>");
+    return nav("聊天室设置") + '<div class="xp-body xp-scroll">\n      <div class="xp-hello sm">'.concat(ring(s.id, 72), "<b>").concat(esc(c.name || ""), "</b><p>订阅第 ").concat(dayN(k), ' 天</p></div>\n      <div class="xp-gl">TA 的备注名</div><div class="xp-card">').concat(field("remark", k.remark, c.name || ""), '</div>\n      <div class="xp-gl">TA 怎么叫你</div><div class="xp-card">').concat(field("call", k.call, me.name), '</div>\n      <div class="xp-gl">订阅日期（决定 +天数）</div><div class="xp-card"><div class="xp-fr"><input type="date" data-since="1" value="').concat(sv, '"></div></div>\n      <div class="xp-gl">TA 的母语</div><div class="xp-card"><div class="xp-fr"><select data-lang="1">').concat(LANGS.concat(LANGS.includes(k.lang) ? [] : [k.lang]).map((l) => '<option value="'.concat(esc(l), '"').concat(l === k.lang ? " selected" : "", ">").concat(esc(l === "中文" ? "中文" : langName(l) + " · " + l), "</option>")).join(""), "</select></div>").concat(k.lang !== "中文" ? '<button type="button" class="xp-cell chk'.concat(k.zhOnly ? " on" : "", '" data-act="zh"><span class="xp-ck">').concat(I(IC.check, 14, 2), '</span><span>让 TA 说中文</span></button><button type="button" class="xp-cell chk').concat(k.trOff ? "" : " on", '" data-act="troff"><span class="xp-ck">').concat(I(IC.check, 14, 2), "</span><span>默认显示翻译</span></button>") : "", '</div>\n      <div class="xp-gl">聊天室背景</div><div class="xp-card"><button type="button" class="xp-cell" data-act="bg"><span>').concat(k.bg ? "换一张" : "选一张图片", "</span>").concat(k.bg ? '<i class="xp-thumb" style="background-image:url(\''.concat(k.bg, "')\"></i>") : I(IC.chev, 16), "</button>").concat(k.bg ? '<button type="button" class="xp-cell" data-act="bgx"><span>恢复默认背景</span></button>' : "", '</div>\n      <div class="xp-gl">世界书</div><div class="xp-card"><div class="xp-fr"><select data-book="1"><option value="">不用世界书</option>').concat(names.map((n) => '<option value="'.concat(esc(n), '"').concat(n === wb.book ? " selected" : "", ">").concat(esc(n)).concat(n === boundBook(c) ? "（角色绑定）" : "", "</option>")).join(""), "</select></div></div>\n      ").concat(wb.book ? '<div class="xp-gl">条目<em>'.concat(wb.uids == null ? "没选就只用常驻条目" : "已选 " + wb.uids.length + " 条", '</em><button type="button" class="xp-lk" data-act="all">全选</button><button type="button" class="xp-lk" data-act="none">清空</button></div><div class="xp-card">').concat(es.map((e) => '<button type="button" class="xp-cell chk'.concat((wb.uids == null ? e.constant : wb.uids.includes(e.uid)) ? " on" : "", '" data-uid="').concat(e.uid, '"><span class="xp-ck">').concat(I(IC.check, 14, 2), '</span><span class="xp-en"><b>').concat(esc(entryName(e)), "</b><em>").concat(esc(String(e.content || "").slice(0, 50)), "</em></span></button>")).join("") || '<div class="xp-empty sm">没有条目</div>', "</div>") : "", '\n      <div class="xp-card" style="margin-top:22px"><button type="button" class="xp-cell red" data-act="clear"><span>清空聊天记录</span></button><button type="button" class="xp-cell red" data-act="unsub"><span>取消订阅</span></button></div></div>');
+  };
+  A.room = (el, s) => {
+    const k = sub(s.id);
+    const keep = () => {
+      s.y = el.querySelector(".xp-scroll").scrollTop;
+    };
+    el.querySelectorAll("[data-k]").forEach((inp) => inp.addEventListener("input", () => {
+      k[inp.dataset.k] = inp.value;
+      save();
+    }));
+    el.querySelector("[data-since]").addEventListener("change", (e) => {
+      const v = e.target.value;
+      if (v) {
+        const [y, m, d] = v.split("-").map(Number);
+        k.since = new Date(y, m - 1, d).getTime();
+        save();
+        keep();
+        render();
+      }
+    });
+    el.querySelector("[data-lang]").addEventListener("change", (e) => {
+      k.lang = e.target.value;
+      save();
+      keep();
+      render();
+    });
+    el.querySelector("[data-book]").addEventListener("change", (e) => {
+      k.wb = { book: e.target.value, uids: null };
+      save();
+      keep();
+      render();
+    });
+    el.addEventListener("click", async (e) => {
+      const t = e.target;
+      const a = t.closest("[data-act]");
+      const av = a && a.dataset.act;
+      if (av === "back") {
+        pop();
+        return;
+      }
+      const cl = t.closest("[data-clr]");
+      if (cl) {
+        k[cl.dataset.clr] = "";
+        save();
+        el.querySelector('[data-k="'.concat(cl.dataset.clr, '"]')).value = "";
+        return;
+      }
+      if (av === "zh") {
+        k.zhOnly = !k.zhOnly;
+        save();
+        keep();
+        render();
+        return;
+      }
+      if (av === "troff") {
+        k.trOff = !k.trOff;
+        save();
+        keep();
+        render();
+        return;
+      }
+      if (av === "bg") {
+        pickImage((u2) => {
+          k.bg = u2;
+          save();
+          keep();
+          render();
+        });
+        return;
+      }
+      if (av === "bgx") {
+        k.bg = "";
+        save();
+        keep();
+        render();
+        return;
+      }
+      if (av === "all" || av === "none") {
+        const b = await loadBook(k.wb.book);
+        k.wb.uids = av === "all" ? entryList(b).map((x) => x.uid) : [];
+        save();
+        keep();
+        render();
+        return;
+      }
+      if (av === "clear") {
+        sheet([{ t: "清空和 " + nameOf(s.id) + " 的聊天记录", red: true, f: () => {
+          S.msgs[s.id] = [];
+          save();
+          toast("已清空");
+        } }]);
+        return;
+      }
+      if (av === "unsub") {
+        sheet([{ t: "取消订阅（聊天记录也会删掉）", red: true, f: () => {
+          S.subs = S.subs.filter((x) => x.id !== s.id);
+          delete S.msgs[s.id];
+          save();
+          stack = [{ v: "home" }];
+          render();
+        } }]);
+        return;
+      }
+      const u = t.closest("[data-uid]");
+      if (u) {
+        const b = await loadBook(k.wb.book);
+        if (k.wb.uids == null) k.wb.uids = entryList(b).filter((x) => x.constant).map((x) => x.uid);
+        const id = +u.dataset.uid;
+        const i = k.wb.uids.indexOf(id);
+        if (i >= 0) k.wb.uids.splice(i, 1);
+        else k.wb.uids.push(id);
+        save();
+        keep();
+        render();
+      }
+    });
+  };
+  V.settings = async () => {
+    const a = S.api;
+    const me = await myPersona();
+    const ps = await personas();
+    const seg = (k, list, cur) => '<div class="xp-seg">'.concat(list.map((x) => '<button type="button" class="'.concat(String(cur) === String(x[0]) ? "on" : "", '" data-seg="').concat(k, '" data-v="').concat(x[0], '">').concat(x[1], "</button>")).join(""), "</div>");
+    return nav("设置") + '<div class="xp-body xp-scroll">\n      <div class="xp-gl">我</div><div class="xp-card"><div class="xp-fr"><select data-persona="1">'.concat(ps.map((p) => '<option value="'.concat(esc(p.id), '"').concat(p.id === me.id ? " selected" : "", ">").concat(esc(p.name), "</option>")).join("") || "<option>".concat(esc(me.name), "</option>"), '</select></div></div>\n      <div class="xp-gl">回复用哪个 API</div><div class="xp-card pad">').concat(seg("mode", [["st", "酒馆当前的连接"], ["custom", "自定义 API"]], a.mode), "</div>\n      ").concat(a.mode === "custom" ? '<div class="xp-card"><div class="xp-fr"><input data-api="url" value="'.concat(esc(a.url), '" placeholder="地址 https://…/v1" autocapitalize="off"></div><div class="xp-fr"><input data-api="key" type="password" value="').concat(esc(a.key), '" placeholder="密钥 sk-…" autocomplete="off"></div>').concat((a.models || []).length ? '<div class="xp-fr"><select data-api="model"><option value="">选一个模型</option>'.concat(a.models.map((m) => "<option".concat(m === a.model ? " selected" : "", ">").concat(esc(m), "</option>")).join(""), "</select></div>") : "", '<div class="xp-fr"><input data-api="model" value="').concat(esc(a.model), '" placeholder="模型名"><button type="button" class="xp-lk" data-act="pull">拉取模型</button></div></div>') : "", '\n      <div class="xp-gl">回复</div><div class="xp-card pad"><div class="xp-sl"><span>温度</span><input type="range" min="0" max="2" step="0.05" value="').concat(a.temp, '" data-r="temp"><em>').concat(a.temp, '</em></div><div class="xp-sl"><span>最长回复</span><input type="range" min="100" max="4000" step="50" value="').concat(a.max, '" data-r="max"><em>').concat(a.max, '</em></div><div class="xp-sl"><span>带上几条记录</span><input type="range" min="4" max="100" step="2" value="').concat(a.ctx, '" data-r="ctx"><em>').concat(a.ctx, '</em></div></div>\n      <div class="xp-gl">双语翻译</div><div class="xp-card pad">').concat(seg("bi", [[1, "开"], [0, "关"]], S.bi ? 1 : 0), '<p class="xp-tip">外国角色用母语发消息，虚线下面是蓝色中文翻译，点气泡旁的翻译按钮可以收起。</p></div>\n      <div class="xp-gl">外观</div><div class="xp-card pad">').concat(seg("night", [[0, "日间"], [1, "夜间"]], S.night ? 1 : 0), '</div>\n      <div class="xp-gl">入口</div><div class="xp-card pad">').concat(seg("fab", [[1, "显示悬浮按钮"], [0, "只放在魔法棒里"]], S.fab.show ? 1 : 0), "</div></div>");
+  };
+  A.settings = (el, s) => {
+    const keep = () => {
+      s.y = el.querySelector(".xp-scroll").scrollTop;
+    };
+    const ps = el.querySelector("[data-persona]");
+    ps.addEventListener("change", () => {
+      S.me.persona = ps.value;
+      save();
+    });
+    el.querySelectorAll("[data-api]").forEach((inp) => inp.addEventListener(inp.tagName === "SELECT" ? "change" : "input", () => {
+      S.api[inp.dataset.api] = inp.value.trim();
+      save();
+      if (inp.tagName === "SELECT") {
+        keep();
+        render();
+      }
+    }));
+    el.querySelectorAll("[data-r]").forEach((r) => r.addEventListener("input", () => {
+      S.api[r.dataset.r] = Number(r.value);
+      r.nextElementSibling.textContent = r.value;
+      save();
+    }));
+    el.addEventListener("click", async (e) => {
+      const t = e.target;
+      const a = t.closest("[data-act]");
+      const av = a && a.dataset.act;
+      if (av === "back") {
+        pop();
+        return;
+      }
+      const sg = t.closest("[data-seg]");
+      if (sg) {
+        const k = sg.dataset.seg, v = sg.dataset.v;
+        if (k === "mode") S.api.mode = v;
+        else if (k === "bi") S.bi = v === "1";
+        else if (k === "night") S.night = v === "1";
+        else if (k === "fab") {
+          S.fab.show = v === "1";
+          fab();
+        }
+        save();
+        keep();
+        render();
+        return;
+      }
+      if (av === "pull") {
+        if (!S.api.url) {
+          toast("先填地址");
+          return;
+        }
+        a.textContent = "拉取中…";
+        try {
+          const r = await fetch(S.api.url.replace(/\/+$/, "").replace(/\/chat\/completions$/, "") + "/models", { headers: S.api.key ? { Authorization: "Bearer " + S.api.key } : {} });
+          const j = await r.json();
+          S.api.models = (j.data || j.models || []).map((m) => m.id || m.name || m).filter((x) => typeof x === "string").sort();
+          save();
+          toast("拉到 " + S.api.models.length + " 个模型");
+        } catch (x) {
+          toast("拉取失败：" + (x.message || x));
+        }
+        keep();
+        render();
+      }
+    });
+  };
+  function addMenu() {
+    const menu = D.getElementById("extensionsMenu");
+    if (!menu || D.getElementById("xp-item")) return;
+    const it = D.createElement("div");
+    it.id = "xp-item";
+    it.className = "list-group-item flex-container flexGap5 interactable";
+    it.tabIndex = 0;
+    it.innerHTML = '<div class="fa-fw fa-solid fa-comment-dots extensionsMenuExtensionButton"></div><span>星泡</span>';
+    it.addEventListener("click", () => {
+      menu.style.display = "none";
+      openApp();
+    });
+    menu.appendChild(it);
+  }
+  function fab() {
+    let b = D.getElementById("xp-fab");
+    if (!S.fab.show) {
+      if (b) b.remove();
+      return;
+    }
+    if (b) return;
+    b = D.createElement("button");
+    b.type = "button";
+    b.id = "xp-fab";
+    b.innerHTML = I(IC.bubble, 22, 1.7);
+    D.body.appendChild(b);
+    let sx = 0, sy = 0, ox = 0, oy = 0, moved = false, down = false;
+    const place = () => {
+      const w = W.innerWidth, h = W.innerHeight;
+      b.style.left = (S.fab.x < 0 ? w - 58 : Math.min(w - 50, Math.max(4, S.fab.x))) + "px";
+      b.style.top = (S.fab.y < 0 ? Math.round(h * 0.52) : Math.min(h - 50, Math.max(4, S.fab.y))) + "px";
+    };
+    place();
+    W.addEventListener("resize", place);
+    b.addEventListener("pointerdown", (e) => {
+      down = true;
+      moved = false;
+      sx = e.clientX;
+      sy = e.clientY;
+      ox = b.offsetLeft;
+      oy = b.offsetTop;
+      try {
+        b.setPointerCapture(e.pointerId);
+      } catch (x) {
+      }
+    });
+    b.addEventListener("pointermove", (e) => {
+      if (!down) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) + Math.abs(dy) > 6) moved = true;
+      if (moved) {
+        S.fab.x = ox + dx;
+        S.fab.y = oy + dy;
+        place();
+      }
+    });
+    b.addEventListener("pointerup", () => {
+      down = false;
+      if (moved) save();
+      else openApp();
+    });
+  }
+  async function init() {
+    const saved = await DB.get("state");
+    if (saved && typeof saved === "object") {
+      const d = DEF();
+      S = Object.assign(d, saved);
+      ["api", "fab", "me"].forEach((k) => S[k] = Object.assign(d[k], saved[k] || {}));
+    }
+    addMenu();
+    fab();
+    setInterval(addMenu, 2e3);
+  }
+  if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", init);
+  else init();
+  W.xingPao = { open: openApp, close: closeApp };
+})();
