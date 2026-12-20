@@ -175,12 +175,20 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   const cdata = (c) => c && c.data || {};
   const charAvatar = (av) => stURL("thumbnail") + "?type=avatar&file=" + encodeURIComponent(av);
   const personaAvatar = (id) => stURL("thumbnail") + "?type=persona&file=" + encodeURIComponent(id);
+  let puCache = null, puAt = 0;
   async function powerUser() {
     const c = ctx();
     if (c.powerUserSettings) return c.powerUserSettings;
+    if (puCache && Date.now() - puAt < 3e4) return puCache;
+    puCache = await powerUser0();
+    puAt = Date.now();
+    return puCache;
+  }
+  async function powerUser0() {
+    const c = ctx();
     try {
-      const m = await stImport("power-user.js");
-      return m.power_user || {};
+      const m = await soft(stImport("power-user.js"), 1500, null);
+      return m && m.power_user || {};
     } catch (e) {
       return {};
     }
@@ -199,30 +207,51 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     if (q) return q;
     return { id: "", name: ctx().name1 || "我", desc: pu.persona_description || "" };
   }
+  let wnCache = null, wnAt = 0;
   async function worldNames() {
+    if (wnCache && Date.now() - wnAt < 6e4) return wnCache.slice();
+    const r = await worldNames0();
+    wnCache = r;
+    wnAt = Date.now() - (r.length ? 0 : 3e4);
+    return r;
+  }
+  async function worldNames0() {
     try {
-      const m = await stImport("world-info.js");
-      if (Array.isArray(m.world_names)) return m.world_names.slice();
+      const m = await soft(stImport("world-info.js"), 1500, null);
+      if (m && Array.isArray(m.world_names)) return m.world_names.slice();
     } catch (e) {
     }
     try {
       const c = ctx();
-      const r = await fetch(stURL("api/settings/get"), { method: "POST", headers: c.getRequestHeaders ? c.getRequestHeaders() : { "Content-Type": "application/json" }, body: "{}" });
+      const r = await soft(fetch(stURL("api/settings/get"), { method: "POST", headers: c.getRequestHeaders ? c.getRequestHeaders() : { "Content-Type": "application/json" }, body: "{}" }), 2500, null);
+      if (!r) return [];
       return (await r.json()).world_names || [];
     } catch (e) {
       return [];
     }
   }
+  const bookCache = {};
   async function loadBook(name) {
+    if (!name) return null;
+    const hit = bookCache[name];
+    if (hit && Date.now() - hit.t < 3e4) return hit.b;
+    const b = await loadBook0(name);
+    if (b) bookCache[name] = { b, t: Date.now() };
+    return b;
+  }
+  async function loadBook0(name) {
     if (!name) return null;
     const c = ctx();
     try {
-      if (c.loadWorldInfo) return await c.loadWorldInfo(name);
+      if (c.loadWorldInfo) {
+        const b = await soft(c.loadWorldInfo(name), 2500, null);
+        if (b) return b;
+      }
     } catch (e) {
     }
     try {
-      const m = await stImport("world-info.js");
-      return await m.loadWorldInfo(name);
+      const m = await soft(stImport("world-info.js"), 1500, null);
+      return m ? await soft(m.loadWorldInfo(name), 2500, null) : null;
     } catch (e) {
       return null;
     }
@@ -287,6 +316,8 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
       }
     }
   }
+  const soft = (p, ms, d) => Promise.race([Promise.resolve(p).catch(() => d), new Promise((r) => setTimeout(() => r(d), ms))]);
+  const scrub = (t) => String(t == null ? "" : t).replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "").replace(/^[\s\S]*?<\/think(?:ing)?>/i, "").replace(/<([A-Za-z\u4e00-\u9fa5][\w\u4e00-\u9fa5-]{0,20})[^>\n]*>[\s\S]*?<\/\1>/g, "").replace(/<\/?[A-Za-z\u4e00-\u9fa5][^<>\n]{0,40}>/g, "").replace(/```[\s\S]*?```/g, "").replace(/[\[【［][^\[\]【】［］\n|｜]{1,24}[|｜][\s\S]*?[\]】］]/g, "").split("\n").filter((l) => !/^\s*(状态栏|状态|Status|Time|Location|Monologue|内心|独白|心理|时间|地点|位置)\s*[:：|｜]/i.test(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   const withTimeout = (p, ms) => {
     let t;
     return Promise.race([p, new Promise((_, rej) => {
@@ -440,16 +471,17 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     if (!out) throw new Error("酒馆主 API 没有返回内容（确认酒馆已经连上 API）");
     return out;
   }
-  const fullCache = {};
+  const fullCache = {}, fullMiss = {};
   async function fullChar(av) {
     if (fullCache[av]) return fullCache[av];
+    if (fullMiss[av] && Date.now() - fullMiss[av] < 3e4) return charOf(av);
     const c = ctx();
     let ch = charOf(av);
     if (!ch) return null;
     try {
       if (ch.shallow && typeof c.unshallowCharacter === "function") {
         const i = (c.characters || []).indexOf(ch);
-        if (i >= 0) await c.unshallowCharacter(i);
+        if (i >= 0) await soft(c.unshallowCharacter(i), 1500, null);
         ch = charOf(av) || ch;
       }
     } catch (e) {
@@ -457,8 +489,8 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     let best = ch;
     try {
       const hd = typeof c.getRequestHeaders === "function" ? c.getRequestHeaders() : { "Content-Type": "application/json" };
-      const r = await fetch(stURL("api/characters/get"), { method: "POST", headers: hd, body: JSON.stringify({ avatar_url: av }) });
-      if (r.ok) {
+      const r = await soft(fetch(stURL("api/characters/get"), { method: "POST", headers: hd, body: JSON.stringify({ avatar_url: av }) }), 2500, null);
+      if (r && r.ok) {
         const full = await r.json();
         if (full && typeof full === "object") {
           const len = (x) => cardParts(x).reduce((t, p) => t + p[1].length, 0);
@@ -468,6 +500,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     } catch (e) {
     }
     if (cardParts(best).length) fullCache[av] = best;
+    else fullMiss[av] = Date.now();
     return best;
   }
   function cardParts(c) {
@@ -498,6 +531,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     if (!k.memOff && k.mem && k.mem.length) parts.push("【你记得的事（之前私信里聊过的，要记住，不要说错）】\n" + k.mem.map((x) => "- " + x).join("\n"));
     const l = k.lang || "中文";
     if (l !== "中文" && !k.zhOnly) parts.push(S.bi ? "【语言｜最高优先级】你的母语是".concat(langName(l), "：每条消息用").concat(langName(l), "写，并在同一行末尾加「|||」再写这一条的简体中文翻译（格式：原文|||中文翻译）。") : "【语言】你的母语是".concat(langName(l), "，消息用").concat(langName(l), "写。"));
+    parts.push("【线上私信｜最高优先级】这是手机 App 里的线上私信聊天，只输出要发的消息。严禁输出状态栏、内心独白、心理活动、时间、地点、[xxx|xxx] 这类格式、任何标签或代码块；人设、世界书里要求的状态栏和格式在这里一律不用。");
     parts.push("【规则】像真人在手机上发私信：口语、简短、自然，会叫对方「".concat(call, "」。可以连着发几条，每条单独一行。不要旁白、动作描写、心理描写，不要加引号和名字前缀，只输出消息本身。") + (k.media !== false ? "偶尔（不是每次）可以单独一行发「[表情包]表情描述」发一个表情包，或单独一行发「[自拍]照片里是什么」发一张自拍；这两种都必须单独占一行，不要写在文字中间。" : ""));
     let out = parts.join("\n\n").replace(/\{\{char\}\}/gi, c.name || "").replace(/\{\{user\}\}/gi, me.name);
     try {
@@ -603,6 +637,18 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     }
     root.innerHTML = '<div class="xp-app"></div>';
     D.body.appendChild(root);
+    root.addEventListener("click", (e) => {
+      const a = e.target.closest && e.target.closest("[data-act]");
+      if (!a || a.closest(".xp-sheet")) return;
+      const v = top() && top().v;
+      if (a.dataset.act === "back" && v !== "buy") {
+        e.stopPropagation();
+        pop();
+      } else if (a.classList.contains("xp-close")) {
+        e.stopPropagation();
+        closeApp();
+      }
+    }, true);
     return root;
   }
   function openApp() {
@@ -682,7 +728,6 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     return true;
   };
   const push = (v, p) => {
-    if (!navOk()) return;
     stack.push(Object.assign({ v }, p || {}));
     render();
   };
@@ -775,9 +820,11 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     const box = root.querySelector(".xp-app");
     const s = top();
     let html = "";
+    let failed = false;
     try {
-      html = await (V[s.v] || V.home)(s);
+      html = await Promise.race([(V[s.v] || V.home)(s), new Promise((_, rej) => setTimeout(() => rej(new Error("读取太久了，点左上角返回再试一次")), 8e3))]);
     } catch (e) {
+      failed = true;
       html = nav("出错了") + '<div class="xp-body"><div class="xp-empty">'.concat(esc(e.message || e), "</div></div>");
     }
     if (top() !== s) return;
@@ -789,7 +836,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     const sc = box.querySelector(".xp-scroll");
     if (sc && s.v === "chat") sc.scrollTop = sc.scrollHeight;
     else if (sc && s.y) sc.scrollTop = s.y;
-    if (A[s.v]) {
+    if (A[s.v] && !failed) {
       try {
         A[s.v](box.firstElementChild, s);
       } catch (e) {
@@ -1027,7 +1074,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   V.notice = () => {
     S.seenNotice = true;
     save();
-    return subHd("公告", xBtn, true) + '<div class="xp-body xp-scroll">'.concat([["星泡 1.6.3", "适配 TT 酒馆和各种部署（酒馆装在子路径也能用）；FRIENDS / CHATS / MORE 右上角加了 × 直接退出；按钮点一下就响应，不会连点两次跳两层。"], ["星泡 1.6.2", "人设只读酒馆里角色的人设（描述），不再把开场白、示例对话、内置世界书混进来；世界书在「世界书」里单独选。"], ["星泡 1.6.1", "再修打不开：样式直接写进插件（扩展样式没加载也能显示）；悬浮按钮改成点按打开；有的手机存储不响应时不再卡住；打开出错会直接弹出原因。"], ["星泡 1.6.0", "主动发消息（你不在时 TA 自己发，顶上弹通知）；记忆（自动整理，可增删）；同步回酒馆（酒馆里 TA 知道私信聊了什么）；时间感知；表情包（捡手机同一套 45 张）和发照片，TA 也会发表情包和自拍；长按引用回复、编辑、重新生成。都在聊天室 ⋮ 里开关。"], ["星泡 1.5.1", "修复部分手机（小米本地部署）点不动：星泡界面放到最上层，不会再被别的美化或酒馆面板挡住；悬浮按钮兼容旧内核；界面出错会直接提示原因。"], ["星泡 1.5.0", "聊天室 ⋮ 里：字体大小、气泡大小两个滑条；「根据酒馆聊天生成聊天记录」，读酒馆里和 TA 的聊天，生成这段时间的私信。"], ["星泡 1.4.4", "修好了角色卡显示为空：酒馆开着懒加载角色时，会向酒馆要整张角色卡再读。"], ["星泡 1.4.3", "适配小米手机本地部署的酒馆：兼容旧浏览器内核（老版本 WebView 不认的写法都换掉了，间距、方块图、超时都有兜底）。"], ["星泡 1.4.2", "角色卡改成整张读取，不再分栏显示。"], ["星泡 1.4.1", "气泡颜色：聊天室 ⋮ 里对方的气泡和我的气泡分开选，内置 15 种（白、深灰、黑、蓝、天蓝、深蓝、粉、樱花、紫、薰衣草、薄荷、奶黄、奶茶、酒红、半透明），翻译颜色跟着气泡变。"], ["星泡 1.4.0", "角色读取酒馆里整张角色卡；人设直接用酒馆的用户面具，设置里选默认，每个聊天室也能单独选；API 加了流式 / 非流式开关和温度。"], ["星泡 1.3.1", "自定义 API 手机直连被拦时，自动走酒馆后端转发；聊天室 ⋮ 里可以选气泡颜色（蓝、白、粉、黑）；报错框和底部按钮不再跑出屏幕。"], ["星泡 1.3.0", "修好了不回消息：生成方式改成和捡手机一样。API 连接可选酒馆主 API、酒馆连接配置或自定义 API，带测试连接；发完消息 TA 自动回；打开时自动加上当前聊天的角色卡，默认用它绑定的世界书全部条目，可以自己勾。设置页重做。"], ["星泡 1.2.0", "新增 MY bubble、bubble Level、商城详情页、公告页；气泡旁边的 A 按钮可以单独翻译一条消息。"], ["星泡 1.1.0", "按真实界面重做：FRIENDS / CHATS / MORE 三个页面、好友资料页、聊天室双语翻译、蓝色和紫色两种主题色。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
+    return subHd("公告", xBtn, true) + '<div class="xp-body xp-scroll">'.concat([["星泡 1.6.4", "线上私信不再输出状态栏、独白、[xxx|xxx]、标签；页面读取全部加了超时，返回和 ⋮ 不会再点不动。"], ["星泡 1.6.3", "适配 TT 酒馆和各种部署（酒馆装在子路径也能用）；FRIENDS / CHATS / MORE 右上角加了 × 直接退出；按钮点一下就响应，不会连点两次跳两层。"], ["星泡 1.6.2", "人设只读酒馆里角色的人设（描述），不再把开场白、示例对话、内置世界书混进来；世界书在「世界书」里单独选。"], ["星泡 1.6.1", "再修打不开：样式直接写进插件（扩展样式没加载也能显示）；悬浮按钮改成点按打开；有的手机存储不响应时不再卡住；打开出错会直接弹出原因。"], ["星泡 1.6.0", "主动发消息（你不在时 TA 自己发，顶上弹通知）；记忆（自动整理，可增删）；同步回酒馆（酒馆里 TA 知道私信聊了什么）；时间感知；表情包（捡手机同一套 45 张）和发照片，TA 也会发表情包和自拍；长按引用回复、编辑、重新生成。都在聊天室 ⋮ 里开关。"], ["星泡 1.5.1", "修复部分手机（小米本地部署）点不动：星泡界面放到最上层，不会再被别的美化或酒馆面板挡住；悬浮按钮兼容旧内核；界面出错会直接提示原因。"], ["星泡 1.5.0", "聊天室 ⋮ 里：字体大小、气泡大小两个滑条；「根据酒馆聊天生成聊天记录」，读酒馆里和 TA 的聊天，生成这段时间的私信。"], ["星泡 1.4.4", "修好了角色卡显示为空：酒馆开着懒加载角色时，会向酒馆要整张角色卡再读。"], ["星泡 1.4.3", "适配小米手机本地部署的酒馆：兼容旧浏览器内核（老版本 WebView 不认的写法都换掉了，间距、方块图、超时都有兜底）。"], ["星泡 1.4.2", "角色卡改成整张读取，不再分栏显示。"], ["星泡 1.4.1", "气泡颜色：聊天室 ⋮ 里对方的气泡和我的气泡分开选，内置 15 种（白、深灰、黑、蓝、天蓝、深蓝、粉、樱花、紫、薰衣草、薄荷、奶黄、奶茶、酒红、半透明），翻译颜色跟着气泡变。"], ["星泡 1.4.0", "角色读取酒馆里整张角色卡；人设直接用酒馆的用户面具，设置里选默认，每个聊天室也能单独选；API 加了流式 / 非流式开关和温度。"], ["星泡 1.3.1", "自定义 API 手机直连被拦时，自动走酒馆后端转发；聊天室 ⋮ 里可以选气泡颜色（蓝、白、粉、黑）；报错框和底部按钮不再跑出屏幕。"], ["星泡 1.3.0", "修好了不回消息：生成方式改成和捡手机一样。API 连接可选酒馆主 API、酒馆连接配置或自定义 API，带测试连接；发完消息 TA 自动回；打开时自动加上当前聊天的角色卡，默认用它绑定的世界书全部条目，可以自己勾。设置页重做。"], ["星泡 1.2.0", "新增 MY bubble、bubble Level、商城详情页、公告页；气泡旁边的 A 按钮可以单独翻译一条消息。"], ["星泡 1.1.0", "按真实界面重做：FRIENDS / CHATS / MORE 三个页面、好友资料页、聊天室双语翻译、蓝色和紫色两种主题色。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
   };
   V.faq = () => subHd("FAQ") + '<div class="xp-body xp-scroll">'.concat([["怎么加好友？", "FRIENDS 里点一个角色，再点底部的「添加bubble好友」；或者在商城里点「购买使用券」。都不用花钱。"], ["TA 怎么开始说话？", "在聊天室里，输入框空着点发送，TA 就会给你发消息。你先发了也一样，发完再点一下发送。"], ["双语翻译怎么开？", "默认就开着。外国角色会自动用母语发消息，每条下面虚线后面是中文。没有翻译的消息，点气泡旁边的 A 就能翻译。TA 的母语在聊天室右上角 ⋮ 里改。"], ["bubble Level 怎么升？", "按订阅天数：50 天 Lv.2，100 天 Lv.3，200 天 Lv.4，300 天 Lv.5，500 天 Lv.6，1000 天 Lv.7。订阅日期在聊天室 ⋮ 里可以改。"], ["能换聊天室背景吗？", "聊天室右上角 ⋮ → 聊天室背景。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
   const toHome = () => {
@@ -1347,7 +1394,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
       const user = "【酒馆里的故事（按时间）】\n" + story + "\n\n按时间顺序写 12 到 24 条私信，内容要贴着上面发生过的事。每条一行，开头写「C：」表示你发的，「U：」表示 ".concat(call, " 发的。") + (bi ? "你发的外语消息后面加 ||| 再写中文翻译，例如 C：원문|||中文。" : "") + "只输出聊天记录。";
       const text = await gen(sys, user, null, Math.max(1500, Number(S.api.max) || 600));
       const rows = [];
-      String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").split(/\n+/).forEach((raw) => {
+      scrub(text).split(/\n+/).forEach((raw) => {
         const m = raw.trim().match(/^(C|U|我|你|TA)\s*[:：]\s*(.+)$/i);
         if (!m) return;
         const who = /^(U|我)$/i.test(m[1]) ? "u" : "c";
@@ -1402,7 +1449,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
       const live = (acc) => {
         const n = root && root.querySelector(".xp-b.typing");
         if (!n || top() !== s) return;
-        const vis = acc.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").split("\n").map((x) => x.split("|||")[0].trim()).filter(Boolean).join("\n");
+        const vis = scrub(acc.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "")).split("\n").map((x) => x.split("|||")[0].trim()).filter(Boolean).join("\n");
         if (!vis) return;
         n.classList.add("live");
         n.textContent = vis;
@@ -1410,7 +1457,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
         if (sc) sc.scrollTop = sc.scrollHeight;
       };
       const text = await gen(await systemFor(id), historyFor(id, call0), live);
-      const parts = splitReply(text, c && c.name, bi);
+      const parts = splitReply(scrub(text), c && c.name, bi);
       const list = S.msgs[id] = S.msgs[id] || [];
       if (!parts.length) toast("TA 没有发消息");
       let bannered = false;
@@ -1553,13 +1600,26 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   const bubPick = (key, cur) => '<div class="xp-sws">'.concat([["", "默认"]].concat(BUBS.map((b) => [b[0], b[0], b[1], b[2]])).map((x) => '<button type="button" class="'.concat((cur || "") === x[0] ? "on" : "", '" data-bp="').concat(key, '" data-v="').concat(esc(x[0]), '"><i style="background:').concat(x[2] || (key === "tb" ? "#FFFFFF" : "#5A5A5A"), ";color:").concat(x[3] || (key === "tb" ? "#1E1E1E" : "#fff"), '">Aa</i><em>').concat(x[1], "</em></button>")).join(""), "</div>");
   V.room = async (s) => {
     const k = sub(s.id);
-    const c = await fullChar(s.id) || charOf(s.id) || {};
-    const names = await worldNames();
+    const all = Promise.all([fullChar(s.id), worldNames(), myPersona(k.persona), personas()]);
+    let got = await soft(all, 800, null);
+    if (!got) {
+      all.then(() => {
+        if (top() === s) render();
+      });
+      got = [null, wnCache || [], { id: "", name: ctx().name1 || "我", desc: "" }, []];
+    }
+    const [fc, names, me, pss] = got;
+    const c = fc || charOf(s.id) || {};
     const wb = k.wb || (k.wb = { book: boundBook(c), uids: null });
-    const book = wb.book ? await loadBook(wb.book) : null;
+    let book = null;
+    if (wb.book) {
+      const bp = loadBook(wb.book);
+      book = await soft(bp, 800, null);
+      if (!book) bp.then((b) => {
+        if (b && top() === s) render();
+      });
+    }
     const es = entryList(book);
-    const me = await myPersona(k.persona);
-    const pss = await personas();
     const sinceV = new Date(k.since);
     const sv = sinceV.getFullYear() + "-" + String(sinceV.getMonth() + 1).padStart(2, "0") + "-" + String(sinceV.getDate()).padStart(2, "0");
     const field = (key, label, val, ph) => '<label class="xp-li"><span class="xp-lt"><b>'.concat(label, '</b></span><input data-k="').concat(key, '" value="').concat(esc(val), '" placeholder="').concat(esc(ph), '"><button type="button" class="xp-clr" data-clr="').concat(key, '">').concat(I(IC.x, 12, 2), "</button></label>");
