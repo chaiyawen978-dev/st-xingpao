@@ -1,5 +1,5 @@
 /* 星泡 · 1:1 仿私信 App */
-#xp-root{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;pointer-events:auto;touch-action:manipulation;-webkit-tap-highlight-color:transparent;display:none;
+#xp-root{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100vh;height:calc(var(--xp-vh,1vh)*100);z-index:2147483000;pointer-events:auto;touch-action:manipulation;-webkit-tap-highlight-color:transparent;display:none;
   --x-bg:#FFFFFF;--x-room:#EDEDED;--x-ink:#111111;--x-sub:#9A9A9A;--x-line:#EBEBEB;--x-field:#F6F6F6;--x-them:#FFFFFF;--x-them-ink:#1E1E1E;--x-me:#5A5A5A;--x-me-ink:#FFFFFF;--x-tr:#3A9BE0;--x-acc:#4A90E2;--x-p1:#6B8CF7;--x-p2:#5BC2F5;--x-r1:#7FB2F5;--x-r2:#9EC5F7;--x-h1:#F7A1C4;--x-h2:#EC5F9B;--x-time:#B4B4B4;--x-red:#E5484D;
   font:15px/1.45 "Noto Sans KR","Apple SD Gothic Neo",-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC",system-ui,sans-serif;color:var(--x-ink)}
 #xp-root.on{display:block}
