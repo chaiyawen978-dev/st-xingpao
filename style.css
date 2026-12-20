@@ -1,5 +1,5 @@
 /* 星泡 · 1:1 仿私信 App */
-#xp-root{position:fixed;top:0;right:0;bottom:0;left:0;z-index:30010;display:none;
+#xp-root{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;pointer-events:auto;touch-action:manipulation;-webkit-tap-highlight-color:transparent;display:none;
   --x-bg:#FFFFFF;--x-room:#EDEDED;--x-ink:#111111;--x-sub:#9A9A9A;--x-line:#EBEBEB;--x-field:#F6F6F6;--x-them:#FFFFFF;--x-them-ink:#1E1E1E;--x-me:#5A5A5A;--x-me-ink:#FFFFFF;--x-tr:#3A9BE0;--x-acc:#4A90E2;--x-p1:#6B8CF7;--x-p2:#5BC2F5;--x-r1:#7FB2F5;--x-r2:#9EC5F7;--x-h1:#F7A1C4;--x-h2:#EC5F9B;--x-time:#B4B4B4;--x-red:#E5484D;
   font:15px/1.45 "Noto Sans KR","Apple SD Gothic Neo",-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC",system-ui,sans-serif;color:var(--x-ink)}
 #xp-root.on{display:block}
@@ -138,7 +138,7 @@
 #xp-root .xp-sheet-c button.red{color:var(--x-red)}
 #xp-root .xp-sheet-c button.cancel{margin-top:8px;border-radius:14px;font-weight:700}
 #xp-root .xp-toast{position:absolute;left:50%;top:80px;transform:translateX(-50%);z-index:40;background:rgba(30,30,32,.88);color:#fff;font-size:13.5px;padding:8px 14px;border-radius:12px;max-width:80%;text-align:center}
-#xp-fab{position:fixed;z-index:30000;width:46px;height:46px;border-radius:50%;border:none;background:linear-gradient(135deg,#4F8DF7,#B57BF5);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(79,141,247,.35);touch-action:none;padding:0;cursor:pointer}
+#xp-fab{position:fixed;z-index:2147482990;pointer-events:auto;touch-action:none;width:46px;height:46px;border-radius:50%;border:none;background:linear-gradient(135deg,#4F8DF7,#B57BF5);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(79,141,247,.35);touch-action:none;padding:0;cursor:pointer}
 
 /* 首页三栏 */
 #xp-root .xp-v-home{background:var(--x-bg)}
