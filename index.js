@@ -357,6 +357,36 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     if (!out) throw new Error("酒馆主 API 没有返回内容（确认酒馆已经连上 API）");
     return out;
   }
+  const fullCache = {};
+  async function fullChar(av) {
+    if (fullCache[av]) return fullCache[av];
+    const c = ctx();
+    let ch = charOf(av);
+    if (!ch) return null;
+    try {
+      if (ch.shallow && typeof c.unshallowCharacter === "function") {
+        const i = (c.characters || []).indexOf(ch);
+        if (i >= 0) await c.unshallowCharacter(i);
+        ch = charOf(av) || ch;
+      }
+    } catch (e) {
+    }
+    let best = ch;
+    try {
+      const hd = typeof c.getRequestHeaders === "function" ? c.getRequestHeaders() : { "Content-Type": "application/json" };
+      const r = await fetch("/api/characters/get", { method: "POST", headers: hd, body: JSON.stringify({ avatar_url: av }) });
+      if (r.ok) {
+        const full = await r.json();
+        if (full && typeof full === "object") {
+          const len = (x) => cardParts(x).reduce((t, p) => t + p[1].length, 0);
+          if (len(full) >= len(ch)) best = full;
+        }
+      }
+    } catch (e) {
+    }
+    if (cardParts(best).length) fullCache[av] = best;
+    return best;
+  }
   function cardParts(c) {
     const d = cdata(c);
     const ex = d.extensions || {};
@@ -369,7 +399,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     return F.filter((x) => x[1] && String(x[1]).trim()).map((x) => [x[0], String(x[1]).trim()]);
   }
   async function systemFor(av) {
-    const c = charOf(av) || {};
+    const c = await fullChar(av) || charOf(av) || {};
     const k = sub(av) || {};
     const me = await myPersona(k.persona);
     const call = k.call || me.name;
@@ -852,7 +882,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   V.notice = () => {
     S.seenNotice = true;
     save();
-    return subHd("公告", xBtn, true) + '<div class="xp-body xp-scroll">'.concat([["星泡 1.4.3", "适配小米手机本地部署的酒馆：兼容旧浏览器内核（老版本 WebView 不认的写法都换掉了，间距、方块图、超时都有兜底）。"], ["星泡 1.4.2", "角色卡改成整张读取，不再分栏显示。"], ["星泡 1.4.1", "气泡颜色：聊天室 ⋮ 里对方的气泡和我的气泡分开选，内置 15 种（白、深灰、黑、蓝、天蓝、深蓝、粉、樱花、紫、薰衣草、薄荷、奶黄、奶茶、酒红、半透明），翻译颜色跟着气泡变。"], ["星泡 1.4.0", "角色读取酒馆里整张角色卡；人设直接用酒馆的用户面具，设置里选默认，每个聊天室也能单独选；API 加了流式 / 非流式开关和温度。"], ["星泡 1.3.1", "自定义 API 手机直连被拦时，自动走酒馆后端转发；聊天室 ⋮ 里可以选气泡颜色（蓝、白、粉、黑）；报错框和底部按钮不再跑出屏幕。"], ["星泡 1.3.0", "修好了不回消息：生成方式改成和捡手机一样。API 连接可选酒馆主 API、酒馆连接配置或自定义 API，带测试连接；发完消息 TA 自动回；打开时自动加上当前聊天的角色卡，默认用它绑定的世界书全部条目，可以自己勾。设置页重做。"], ["星泡 1.2.0", "新增 MY bubble、bubble Level、商城详情页、公告页；气泡旁边的 A 按钮可以单独翻译一条消息。"], ["星泡 1.1.0", "按真实界面重做：FRIENDS / CHATS / MORE 三个页面、好友资料页、聊天室双语翻译、蓝色和紫色两种主题色。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
+    return subHd("公告", xBtn, true) + '<div class="xp-body xp-scroll">'.concat([["星泡 1.4.4", "修好了角色卡显示为空：酒馆开着懒加载角色时，会向酒馆要整张角色卡再读。"], ["星泡 1.4.3", "适配小米手机本地部署的酒馆：兼容旧浏览器内核（老版本 WebView 不认的写法都换掉了，间距、方块图、超时都有兜底）。"], ["星泡 1.4.2", "角色卡改成整张读取，不再分栏显示。"], ["星泡 1.4.1", "气泡颜色：聊天室 ⋮ 里对方的气泡和我的气泡分开选，内置 15 种（白、深灰、黑、蓝、天蓝、深蓝、粉、樱花、紫、薰衣草、薄荷、奶黄、奶茶、酒红、半透明），翻译颜色跟着气泡变。"], ["星泡 1.4.0", "角色读取酒馆里整张角色卡；人设直接用酒馆的用户面具，设置里选默认，每个聊天室也能单独选；API 加了流式 / 非流式开关和温度。"], ["星泡 1.3.1", "自定义 API 手机直连被拦时，自动走酒馆后端转发；聊天室 ⋮ 里可以选气泡颜色（蓝、白、粉、黑）；报错框和底部按钮不再跑出屏幕。"], ["星泡 1.3.0", "修好了不回消息：生成方式改成和捡手机一样。API 连接可选酒馆主 API、酒馆连接配置或自定义 API，带测试连接；发完消息 TA 自动回；打开时自动加上当前聊天的角色卡，默认用它绑定的世界书全部条目，可以自己勾。设置页重做。"], ["星泡 1.2.0", "新增 MY bubble、bubble Level、商城详情页、公告页；气泡旁边的 A 按钮可以单独翻译一条消息。"], ["星泡 1.1.0", "按真实界面重做：FRIENDS / CHATS / MORE 三个页面、好友资料页、聊天室双语翻译、蓝色和紫色两种主题色。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
   };
   V.faq = () => subHd("FAQ") + '<div class="xp-body xp-scroll">'.concat([["怎么加好友？", "FRIENDS 里点一个角色，再点底部的「添加bubble好友」；或者在商城里点「购买使用券」。都不用花钱。"], ["TA 怎么开始说话？", "在聊天室里，输入框空着点发送，TA 就会给你发消息。你先发了也一样，发完再点一下发送。"], ["双语翻译怎么开？", "默认就开着。外国角色会自动用母语发消息，每条下面虚线后面是中文。没有翻译的消息，点气泡旁边的 A 就能翻译。TA 的母语在聊天室右上角 ⋮ 里改。"], ["bubble Level 怎么升？", "按订阅天数：50 天 Lv.2，100 天 Lv.3，200 天 Lv.4，300 天 Lv.5，500 天 Lv.6，1000 天 Lv.7。订阅日期在聊天室 ⋮ 里可以改。"], ["能换聊天室背景吗？", "聊天室右上角 ⋮ → 聊天室背景。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
   const toHome = () => {
@@ -1147,7 +1177,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   const bubPick = (key, cur) => '<div class="xp-sws">'.concat([["", "默认"]].concat(BUBS.map((b) => [b[0], b[0], b[1], b[2]])).map((x) => '<button type="button" class="'.concat((cur || "") === x[0] ? "on" : "", '" data-bp="').concat(key, '" data-v="').concat(esc(x[0]), '"><i style="background:').concat(x[2] || (key === "tb" ? "#FFFFFF" : "#5A5A5A"), ";color:").concat(x[3] || (key === "tb" ? "#1E1E1E" : "#fff"), '">Aa</i><em>').concat(x[1], "</em></button>")).join(""), "</div>");
   V.room = async (s) => {
     const k = sub(s.id);
-    const c = charOf(s.id) || {};
+    const c = await fullChar(s.id) || charOf(s.id) || {};
     const names = await worldNames();
     const wb = k.wb || (k.wb = { book: boundBook(c), uids: null });
     const book = wb.book ? await loadBook(wb.book) : null;
