@@ -323,6 +323,9 @@
 #xp-banner .xp-bn-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 #xp-banner b{font-size:13.5px;color:#111}
 #xp-banner em{font-style:normal;font-size:13.5px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#xp-root *{touch-action:manipulation}
+#xp-root .xp-nb{min-width:44px;min-height:44px}
+#xp-root .xp-scr.xp-anim{animation-duration:.12s}
 
 /* 旧内核 flex gap 兜底 */
 #xp-root.xp-nogap .xp-row>*+*{margin-left:14px}
