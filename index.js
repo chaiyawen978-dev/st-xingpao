@@ -1,3 +1,25 @@
+var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
 (() => {
   "use strict";
   const W = window, D = document;
@@ -74,7 +96,7 @@
     const c = ctx();
     if (c.powerUserSettings) return c.powerUserSettings;
     try {
-      const m = await import("../../../power-user.js");
+      const m = await Promise.resolve().then(() => __toESM(require("../../../power-user.js")));
       return m.power_user || {};
     } catch (e) {
       return {};
@@ -96,7 +118,7 @@
   }
   async function worldNames() {
     try {
-      const m = await import("../../../world-info.js");
+      const m = await Promise.resolve().then(() => __toESM(require("../../../world-info.js")));
       if (Array.isArray(m.world_names)) return m.world_names.slice();
     } catch (e) {
     }
@@ -116,7 +138,7 @@
     } catch (e) {
     }
     try {
-      const m = await import("../../../world-info.js");
+      const m = await Promise.resolve().then(() => __toESM(require("../../../world-info.js")));
       return await m.loadWorldInfo(name);
     } catch (e) {
       return null;
@@ -151,7 +173,7 @@
     return k;
   }
   const isZh = (s) => {
-    const t = String(s || "").replace(/[\s\d\p{P}\p{S}]/gu, "");
+    const t = String(s || "").replace(new RegExp("[\\s\\d\\p{P}\\p{S}]", "gu"), "");
     if (!t) return true;
     return (t.match(/[\u4e00-\u9fff]/g) || []).length / t.length > 0.5;
   };
@@ -186,7 +208,13 @@
     let t;
     return Promise.race([p, new Promise((_, rej) => {
       t = setTimeout(() => rej(new Error("生成超时（" + Math.round(ms / 1e3) + " 秒没回）")), ms);
-    })]).finally(() => clearTimeout(t));
+    })]).then((v) => {
+      clearTimeout(t);
+      return v;
+    }, (e) => {
+      clearTimeout(t);
+      throw e;
+    });
   };
   async function fetchModels(url, key) {
     let j = null;
@@ -435,6 +463,17 @@
     if (root && root.isConnected) return root;
     root = D.createElement("div");
     root.id = "xp-root";
+    try {
+      const f = D.createElement("div");
+      f.style.cssText = "display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden";
+      f.appendChild(D.createElement("div"));
+      f.appendChild(D.createElement("div"));
+      D.body.appendChild(f);
+      const ok = f.scrollHeight === 1;
+      f.remove();
+      if (!ok) root.classList.add("xp-nogap");
+    } catch (e) {
+    }
     root.innerHTML = '<div class="xp-app"></div>';
     D.body.appendChild(root);
     return root;
@@ -813,7 +852,7 @@
   V.notice = () => {
     S.seenNotice = true;
     save();
-    return subHd("公告", xBtn, true) + '<div class="xp-body xp-scroll">'.concat([["星泡 1.4.2", "角色卡改成整张读取，不再分栏显示。"], ["星泡 1.4.1", "气泡颜色：聊天室 ⋮ 里对方的气泡和我的气泡分开选，内置 15 种（白、深灰、黑、蓝、天蓝、深蓝、粉、樱花、紫、薰衣草、薄荷、奶黄、奶茶、酒红、半透明），翻译颜色跟着气泡变。"], ["星泡 1.4.0", "角色读取酒馆里整张角色卡；人设直接用酒馆的用户面具，设置里选默认，每个聊天室也能单独选；API 加了流式 / 非流式开关和温度。"], ["星泡 1.3.1", "自定义 API 手机直连被拦时，自动走酒馆后端转发；聊天室 ⋮ 里可以选气泡颜色（蓝、白、粉、黑）；报错框和底部按钮不再跑出屏幕。"], ["星泡 1.3.0", "修好了不回消息：生成方式改成和捡手机一样。API 连接可选酒馆主 API、酒馆连接配置或自定义 API，带测试连接；发完消息 TA 自动回；打开时自动加上当前聊天的角色卡，默认用它绑定的世界书全部条目，可以自己勾。设置页重做。"], ["星泡 1.2.0", "新增 MY bubble、bubble Level、商城详情页、公告页；气泡旁边的 A 按钮可以单独翻译一条消息。"], ["星泡 1.1.0", "按真实界面重做：FRIENDS / CHATS / MORE 三个页面、好友资料页、聊天室双语翻译、蓝色和紫色两种主题色。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
+    return subHd("公告", xBtn, true) + '<div class="xp-body xp-scroll">'.concat([["星泡 1.4.3", "适配小米手机本地部署的酒馆：兼容旧浏览器内核（老版本 WebView 不认的写法都换掉了，间距、方块图、超时都有兜底）。"], ["星泡 1.4.2", "角色卡改成整张读取，不再分栏显示。"], ["星泡 1.4.1", "气泡颜色：聊天室 ⋮ 里对方的气泡和我的气泡分开选，内置 15 种（白、深灰、黑、蓝、天蓝、深蓝、粉、樱花、紫、薰衣草、薄荷、奶黄、奶茶、酒红、半透明），翻译颜色跟着气泡变。"], ["星泡 1.4.0", "角色读取酒馆里整张角色卡；人设直接用酒馆的用户面具，设置里选默认，每个聊天室也能单独选；API 加了流式 / 非流式开关和温度。"], ["星泡 1.3.1", "自定义 API 手机直连被拦时，自动走酒馆后端转发；聊天室 ⋮ 里可以选气泡颜色（蓝、白、粉、黑）；报错框和底部按钮不再跑出屏幕。"], ["星泡 1.3.0", "修好了不回消息：生成方式改成和捡手机一样。API 连接可选酒馆主 API、酒馆连接配置或自定义 API，带测试连接；发完消息 TA 自动回；打开时自动加上当前聊天的角色卡，默认用它绑定的世界书全部条目，可以自己勾。设置页重做。"], ["星泡 1.2.0", "新增 MY bubble、bubble Level、商城详情页、公告页；气泡旁边的 A 按钮可以单独翻译一条消息。"], ["星泡 1.1.0", "按真实界面重做：FRIENDS / CHATS / MORE 三个页面、好友资料页、聊天室双语翻译、蓝色和紫色两种主题色。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
   };
   V.faq = () => subHd("FAQ") + '<div class="xp-body xp-scroll">'.concat([["怎么加好友？", "FRIENDS 里点一个角色，再点底部的「添加bubble好友」；或者在商城里点「购买使用券」。都不用花钱。"], ["TA 怎么开始说话？", "在聊天室里，输入框空着点发送，TA 就会给你发消息。你先发了也一样，发完再点一下发送。"], ["双语翻译怎么开？", "默认就开着。外国角色会自动用母语发消息，每条下面虚线后面是中文。没有翻译的消息，点气泡旁边的 A 就能翻译。TA 的母语在聊天室右上角 ⋮ 里改。"], ["bubble Level 怎么升？", "按订阅天数：50 天 Lv.2，100 天 Lv.3，200 天 Lv.4，300 天 Lv.5，500 天 Lv.6，1000 天 Lv.7。订阅日期在聊天室 ⋮ 里可以改。"], ["能换聊天室背景吗？", "聊天室右上角 ⋮ → 聊天室背景。"]].map((x) => '<div class="xp-art"><b>'.concat(x[0], "</b><p>").concat(x[1], "</p></div>")).join(""), "</div>");
   const toHome = () => {
